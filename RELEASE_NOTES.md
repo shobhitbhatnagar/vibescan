@@ -1,5 +1,28 @@
 # VibeScan — Release Notes
 
+## v0.4.1 — wider dependency coverage, OSV retries
+
+### New
+- **Lockfile parsers for more ecosystems** in `osv_deps.py`: `pnpm-lock.yaml` (v5–v9), `yarn.lock` (v1 and berry), `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`, `go.mod` (or `go.sum` alone). Pure Python with no
+  extra libraries. A lockfile covers the manifest beside it (`Cargo.toml`, `Gemfile`,
+  `composer.json`, `Pipfile`, `package.json` under a pnpm/yarn lock), so those no longer mark a
+  scan `partial`. Git, path, workspace and patched entries are listed as not assessed.
+- **`queryErrorReasons`** in the OSV output counts why queries failed (`HTTP 503`,
+  `network: …`, `offline`).
+
+### Fixed
+- **Transient OSV failures made scans partial or failed.** A whole 1,000-query batch failed on
+  one timeout or 5xx, with no retry. Batches now retry timeouts, network errors, 408/425/429 and
+  5xx up to 4 times with exponential backoff and jitter, honouring `Retry-After` (capped at 30 s).
+  A batch rejected with another 4xx is split in half until the bad query is isolated, so one bad
+  entry no longer loses the other 999. Results with more vulns than one page follow
+  `next_page_token`.
+- The OSV request timeout is now 60 s (was 30 s).
+
+### Still unsupported
+- Maven (`pom.xml`), Gradle and NuGet `packages.lock.json`; a `Gemfile`/`composer.json`/`Pipfile`
+  with no lockfile; version ranges with no lockfile.
+
 ## v0.4.0 — organisation reports
 
 ### New

@@ -39,11 +39,11 @@ is loaded. `severity: ERROR` → high, `WARNING` → medium, `INFO` → low.
 ## OSV.dev (dependency vulnerabilities) — Apache 2.0
 
 No install needed — `osv_deps.py` queries the public OSV API over HTTPS. It parses npm
-`package-lock.json` / `npm-shrinkwrap.json`, `package.json` (pinned versions) and `requirements.txt`
+`package-lock.json` / `npm-shrinkwrap.json`, `pnpm-lock.yaml` (v5–v9), `yarn.lock` (v1 and berry), `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`, `go.mod` (or `go.sum` alone), `package.json` (pinned versions) and `requirements.txt`
 (PyPI: `==`/`===` pins, extras, environment markers, `--hash`; unpinned or ranged entries and
 `-r`/`-c` includes are reported as not assessed). Symlinked manifests are skipped. Advisories
 are de-duplicated across aliases (GHSA/PYSEC/CVE). Extend `_collect_*` in that script
-to add ecosystems (Go modules, Maven, RubyGems, etc.). If the sandbox is offline, this
+to add ecosystems (Maven, Gradle, NuGet, etc.). Batches retry transient errors (timeouts, 429, 5xx) with backoff. If the sandbox is offline, this
 stage degrades to an empty result.
 
 ## Not used (on purpose)
