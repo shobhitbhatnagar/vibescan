@@ -18,6 +18,11 @@ cp -R "$SRC/SKILL.md" "$SRC/scripts" "$SRC/assets" "$SRC/references" "$DEST/" 2>
   echo "error: run this from inside the vibescan repo (SKILL.md + scripts/ must be alongside it)" >&2
   exit 1
 }
+# Pinned toolchain lock, version stamp and licences travel with the skill: without
+# vibescan.lock a fresh install runs unpinned; the licences are required for distribution.
+for f in vibescan.lock VERSION LICENSE THIRD_PARTY_LICENSES.md RELEASE_NOTES.md; do
+  if [ -f "$SRC/$f" ]; then cp "$SRC/$f" "$DEST/"; fi
+done
 chmod +x "$DEST/scripts/"*.sh 2>/dev/null || true
 
 echo "✓ VibeScan installed to $DEST"

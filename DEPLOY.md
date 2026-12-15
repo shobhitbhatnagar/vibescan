@@ -1,4 +1,4 @@
-# Deploying VibeScan v0.3.0 with Claude Code
+# Deploying VibeScan v0.4.0 with Claude Code
 
 Two ways to ship this release. Both are safe: nothing is pushed until you confirm, and the
 hermetic test suite must pass first.
@@ -17,7 +17,7 @@ hermetic test suite must pass first.
 
 ## Option A — let Claude Code do it (paste this prompt)
 
-> You're in my `vibescan` repository. I want to ship release **v0.3.0**. Do this, and stop
+> You're in my `vibescan` repository. I want to ship release **v0.4.0**. Do this, and stop
 > and ask for my confirmation before anything that pushes or publishes:
 >
 > 1. Run `python3 tests/e2e_test.py` and confirm it reports `29/29 passed`. If anything
@@ -26,9 +26,9 @@ hermetic test suite must pass first.
 > 3. Make sure `.gitignore` excludes `vibescan.skill`, `validation-bundle/`, and
 >    `__pycache__/`. Add them if missing.
 > 4. Once I approve: stage everything, commit with the message
->    `Release v0.3.0: pinned toolchain, verified rules, coverage-honest reporting, DAST + test hardening, reproducible validation`,
->    create an annotated tag `v0.3.0`, and push the branch and the tag to `origin`.
-> 5. Create a GitHub release for `v0.3.0` with `RELEASE_NOTES.md` as the body and attach
+>    `Release v0.4.0: organisation reports, cross-repo secret dedupe, secret undercount fix`,
+>    create an annotated tag `v0.4.0`, and push the branch and the tag to `origin`.
+> 5. Create a GitHub release for `v0.4.0` with `RELEASE_NOTES.md` as the body and attach
 >    `vibescan.skill`. Use `gh release create`.
 > 6. Remind me to also upload `vibescan.skill` in Claude → Settings → Capabilities → Skills
 >    to update the live skill.
@@ -46,7 +46,7 @@ DRY_RUN=1 ./deploy.sh     # preview every git/gh command, change nothing
 ./deploy.sh               # real deploy (gates on tests, asks before pushing)
 ```
 
-The script: runs the test gate → shows the diff → asks to proceed → commits → tags `v0.3.0`
+The script: runs the test gate → shows the diff → asks to proceed → commits → tags `v0.4.0`
 → pushes → creates the GitHub release with `RELEASE_NOTES.md` and attaches `vibescan.skill`
 (and a validation bundle if one has been generated under `validation-bundle/`).
 
@@ -59,7 +59,7 @@ Before (or after) releasing, generate the evidence bundle and attach it to the r
 ```bash
 python3 tests/validate.py --write-lock --min    # clones key repos, real engines, records SHAs
 # then re-run deploy.sh, or:
-gh release upload v0.3.0 validation-bundle.tar.gz --clobper
+gh release upload v0.4.0 validation-bundle.tar.gz --clobper
 ```
 
 This needs network and the real engines and takes a while (WebGoat/BenchmarkJava are large).

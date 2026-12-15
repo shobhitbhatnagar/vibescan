@@ -39,14 +39,29 @@ def _finding(category, severity, title, remediation, url, evidence="", confidenc
     }
 
 
+class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only within the authorized host (http->https on the same host is
+    fine). A redirect to any other host is not followed: DAST authorization covers the
+    target the user named, not wherever it points."""
+    def __init__(self, host):
+        self.host = (host or "").lower()
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if (urlparse(newurl).hostname or "").lower() != self.host:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _get(url, method="GET", origin=None):
     hdrs = {"User-Agent": UA}
     if origin:
         hdrs["Origin"] = origin
     req = urllib.request.Request(url, method=method, headers=hdrs)
     ctx = ssl.create_default_context()
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx),
+                                         _SameHostRedirect(urlparse(url).hostname))
     try:
-        resp = urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx)
+        resp = opener.open(req, timeout=TIMEOUT)
         raw = resp.headers
         d = {k.lower(): v for k, v in raw.items()}
         d["_set_cookies"] = raw.get_all("Set-Cookie") or []

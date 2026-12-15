@@ -13,7 +13,7 @@
 #   SKIP_TESTS=1 ./deploy.sh    # skip the test gate (not recommended)
 set -euo pipefail
 
-VERSION="$(cat VERSION 2>/dev/null || echo 0.3.0)"
+VERSION="$(cat VERSION 2>/dev/null || echo 0.4.0)"
 TAG="v${VERSION}"
 DRY_RUN="${DRY_RUN:-0}"
 SKIP_TESTS="${SKIP_TESTS:-0}"

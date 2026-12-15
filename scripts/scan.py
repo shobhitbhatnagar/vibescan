@@ -6,12 +6,13 @@ directory or a public git repo URL, then normalizes + renders the report. Pure P
 + stdlib for everything except the engines themselves, so it runs anywhere Python does.
 
 Usage:
-    python scan.py <dir-or-repo-url> [--no-install]
+    python scan.py <dir-or-repo-url> [--no-install] [--use-git-credentials]
 
 Missing engines are auto-installed (with a notice) unless --no-install / VIBESCAN_NO_INSTALL=1.
 """
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import platform
@@ -48,8 +49,40 @@ def is_git_url(s):
 
 
 def is_loopback(url):
-    host = (urlparse(url).hostname or "").lower()
-    return host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.startswith("127.")
+    """True only for the literal name 'localhost' or a loopback IP literal (127.0.0.0/8,
+    ::1). Hostnames such as '127.evil.com' and the wildcard 0.0.0.0 are NOT loopback."""
+    try:
+        host = (urlparse(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def ensure_safe_out(target, out):
+    """Refuse to write reports through a symlink. A scanned repo can ship `.vibescan`
+    (or a file inside it) as a symlink pointing elsewhere; writing through it would
+    overwrite files outside the target. Exits non-zero instead of following it."""
+    troot = Path(target).resolve()
+    raw = out / "raw"
+    for p in (out, raw):
+        if p.is_symlink():
+            print(f"error: {p} is a symlink — refusing to write scan output through it. "
+                  "Remove it and re-run.", file=sys.stderr)
+            sys.exit(1)
+        p.mkdir(exist_ok=True)
+        if p.resolve().parent != (troot if p is out else (troot / ".vibescan")):
+            print(f"error: {p} resolves outside the target — refusing to write.", file=sys.stderr)
+            sys.exit(1)
+    for d in (out, raw):
+        for child in d.iterdir():
+            if child.is_symlink():
+                print(f"-- removed symlink {d.name}/{child.name} (scan output is never written through links)")
+                child.unlink()
 
 
 def dast_target_dir(url):
@@ -70,7 +103,18 @@ def _stage(label, since):
     if os.environ.get("VIBESCAN_TIMING"):
         print(f"-- timing {label}: {time.monotonic() - since:.2f}s", file=sys.stderr)
     return time.monotonic()
-GL_VERSION = "8.28.0"
+def _pinned_gitleaks_version(default="8.30.1"):
+    """Auto-install the version vibescan.lock pins, so a fresh install matches the lock's
+    hash instead of tripping the strict-verify abort. Falls back to a known-good default."""
+    try:
+        lk = lockfile.load_lock()
+        v = (((lk or {}).get("engines") or {}).get("gitleaks") or {}).get("version") if isinstance(lk, dict) else None
+        return (v or default).lstrip("v")
+    except Exception:
+        return default
+
+
+GL_VERSION = _pinned_gitleaks_version()
 IS_WINDOWS = platform.system().lower() == "windows"
 DEVNULL = subprocess.DEVNULL
 
@@ -85,8 +129,23 @@ def bin_dir():
     return d
 
 
+def _user_scripts_dir():
+    """Where `pip install --user` puts console scripts for *this* interpreter:
+    ~/.local/bin on Linux, ~/Library/Python/X.Y/bin on macOS, %APPDATA%\\Python\\PythonXY\\Scripts
+    on Windows. Without this, a semgrep we just pip-installed is invisible on macOS/Windows."""
+    import site
+    try:
+        return str(Path(site.getuserbase()) / ("Scripts" if IS_WINDOWS else "bin"))
+    except Exception:
+        return None
+
+
 def add_paths():
-    extra = os.pathsep.join([str(bin_dir()), str(Path.home() / ".local" / "bin")])
+    dirs = [str(bin_dir()), str(Path.home() / ".local" / "bin")]
+    us = _user_scripts_dir()
+    if us and us not in dirs:
+        dirs.append(us)
+    extra = os.pathsep.join(dirs)
     os.environ["PATH"] = extra + os.pathsep + os.environ.get("PATH", "")
 
 
@@ -402,7 +461,7 @@ def ensure_engines(no_install):
 
 
 # --- target resolution ----------------------------------------------------
-def resolve_target(arg):
+def resolve_target(arg, use_git_credentials=False):
     # Local directory — scan in place.
     if not re.match(r"^(https?://|git@|ssh://|file://)", arg) and not arg.endswith(".git"):
         return Path(arg)
@@ -415,10 +474,40 @@ def resolve_target(arg):
     if not arg.startswith("https://"):
         print("error: only https:// git URLs are supported.", file=sys.stderr)
         sys.exit(1)
-    host = (urlparse(arg).hostname or "").lower()
+    try:
+        sp = urllib.parse.urlsplit(arg)
+        host = (sp.hostname or "").lower()
+        has_creds = bool(sp.username or sp.password) or "@" in sp.netloc
+    except ValueError:
+        print("error: could not parse the repo URL.", file=sys.stderr)
+        sys.exit(1)
+    if has_creds:
+        # Never echo the URL: it carries a credential. Cloning it would also persist the
+        # credential in .git/config of the cache clone.
+        print("error: the repo URL contains embedded credentials (user:token@host). Remove them; "
+              "for a private repo use --use-git-credentials with your own git credential helper.",
+              file=sys.stderr)
+        sys.exit(1)
+    if sp.query or sp.fragment:
+        print("error: repo URL must not contain a query string or fragment.", file=sys.stderr)
+        sys.exit(1)
     if not any(host == h or host.endswith("." + h) for h in GIT_HOSTS):
         print(f"error: '{host}' is not an allowlisted public git host.", file=sys.stderr)
         sys.exit(1)
+    # Accept browser URLs such as github.com/o/r/tree/main/sub or gitlab.com/g/r/-/blob/..
+    # by cloning just the repository root.
+    path = sp.path
+    if "/-/" in path:
+        path = path.split("/-/", 1)[0]
+    segs = [s for s in path.split("/") if s]
+    if host in ("github.com", "codeberg.org", "gitea.com", "bitbucket.org") and len(segs) > 2:
+        if segs[2] in ("tree", "blob", "src", "commit", "commits", "pulls", "pull", "issues", "releases"):
+            print(f"-- cloning the repository root ({segs[0]}/{segs[1]}); sub-path ignored")
+        segs = segs[:2]
+    if len(segs) < 2:
+        print("error: repo URL must name an owner and a repository.", file=sys.stderr)
+        sys.exit(1)
+    arg = urllib.parse.urlunsplit(("https", sp.netloc, "/" + "/".join(segs), "", ""))
 
     canon = arg.rstrip("/")
     if canon.endswith(".git"):
@@ -432,12 +521,21 @@ def resolve_target(arg):
     digest = hashlib.sha256(canon.encode()).hexdigest()[:8]
     dest = home() / "repos" / safe(host) / safe(owner) / f"{safe(repo)}-{digest}"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1",
-               GIT_ASKPASS="", SSH_ASKPASS="")
+    if use_git_credentials:
+        # Opt-in: let git use the user's own configured credential helper (e.g.
+        # osxkeychain) exactly as a manual `git clone` would. VibeScan never reads,
+        # receives, or stores the credential, and still never prompts.
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        cred = []
+        print("== using your existing git credentials (--use-git-credentials) ==")
+    else:
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_ASKPASS="", SSH_ASKPASS="")
+        cred = ["-c", "credential.helper="]
 
     if (dest / ".git").exists():
         print(f"== updating existing clone at {dest} ==")
-        fr = subprocess.run(["git", "-c", "credential.helper=", "-C", str(dest),
+        fr = subprocess.run(["git", *cred, "-C", str(dest),
                              "fetch", "--depth", "1", "origin"],
                             env=env, stdout=DEVNULL, stderr=DEVNULL)
         rr = subprocess.run(["git", "-C", str(dest), "reset", "--hard", "FETCH_HEAD"],
@@ -449,15 +547,39 @@ def resolve_target(arg):
         print(f"== cloning {arg} -> {dest} ==")
         if dest.exists():
             shutil.rmtree(dest, ignore_errors=True)
-        if subprocess.run(["git", "-c", "credential.helper=", "clone", "--depth", "1", arg, str(dest)],
+        if subprocess.run(["git", *cred, "clone", "--depth", "1", arg, str(dest)],
                           env=env).returncode != 0:
-            print("clone failed (repo private, nonexistent, or unreachable)", file=sys.stderr)
+            print("clone failed: the repo is private, does not exist, or is unreachable.",
+                  file=sys.stderr)
+            if not use_git_credentials:
+                print("note: an anonymous clone was attempted. If the repo is private and you have "
+                      "access, you may opt in to --use-git-credentials (uses your own git credential "
+                      "helper; VibeScan never sees the credential).", file=sys.stderr)
             sys.exit(1)
 
     cp = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"],
                         env=env, capture_output=True, text=True)
     print(f"== scanned commit: {cp.stdout.strip() or 'unknown'} ==")
+    _drop_repo_shipped_state(dest)
     return dest
+
+
+def _drop_repo_shipped_state(dest):
+    """A cloned repo is untrusted. If it commits its own `.vibescan/` (a fake baseline,
+    manual findings, or symlinks), remove those tracked paths from the cache clone so
+    they cannot fake the diff, inject findings, or redirect report writes."""
+    r = subprocess.run(["git", "-C", str(dest), "ls-files", "-z", "--", ".vibescan"],
+                       capture_output=True, text=True)
+    tracked = [p for p in (r.stdout or "").split("\0") if p]
+    if not tracked:
+        return
+    print(f"-- repo ships {len(tracked)} file(s) under .vibescan/ — ignored and removed from the "
+          "cache clone (untrusted baseline/manual findings)")
+    vs = dest / ".vibescan"
+    if vs.is_symlink() or vs.is_file():
+        vs.unlink()
+    else:
+        shutil.rmtree(vs, ignore_errors=True)
 
 
 # --- engines --------------------------------------------------------------
@@ -471,7 +593,27 @@ def _engine_note(raw, msg):
     p.write_text(json.dumps(notes))
 
 
-def run_gitleaks(target, raw):
+TARGET_CONFIG_FILES = (".gitleaks.toml", ".gitleaksignore", ".semgrepignore")
+
+
+def note_target_config(target, raw, trust):
+    """Scanner config shipped inside the target can silently suppress findings (e.g. a
+    .gitleaks.toml allowlist of every path). By default it is ignored; either way its
+    presence is recorded in the report so a reader knows suppression was possible."""
+    found = [n for n in TARGET_CONFIG_FILES if (Path(target) / n).exists()]
+    if not found:
+        return
+    if trust:
+        _engine_note(raw, f"Target scanner config honoured (--trust-target-config): {', '.join(found)} "
+                          "— findings it suppresses are not reported.")
+        print(f"   honouring target config: {', '.join(found)} (--trust-target-config)")
+    else:
+        _engine_note(raw, f"Target ships scanner config ({', '.join(found)}); ignored so it cannot "
+                          "suppress findings. Pass --trust-target-config to honour it.")
+        print(f"   ignoring target scanner config: {', '.join(found)} (use --trust-target-config to honour)")
+
+
+def run_gitleaks(target, raw, trust_config=False):
     report = raw / "gitleaks.json"
     if not have("gitleaks"):
         report.write_text("[]")
@@ -482,9 +624,15 @@ def run_gitleaks(target, raw):
            "--report-format", "json", "--report-path", str(report),
            "--redact", "--exit-code", "0"]
     cfg = Path(target) / ".gitleaks.toml"
-    if cfg.exists():
+    if trust_config and cfg.exists():
         cmd += ["--config", str(cfg)]
-        print("   using repo .gitleaks.toml allowlist")
+    else:
+        # gitleaks auto-loads <source>/.gitleaks.toml and <source>/.gitleaksignore when no
+        # config is given, so pass VibeScan's own (= built-in default rules) explicitly and
+        # point the ignore path at our raw dir, which never holds a .gitleaksignore.
+        own = raw / "gitleaks-default.toml"
+        own.write_text("[extend]\nuseDefault = true\n")
+        cmd += ["--config", str(own), "--gitleaks-ignore-path", str(raw)]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
@@ -572,6 +720,17 @@ def sync_rules_mirror(no_install):
         print("   ✗ rule fetch failed — SAST runs the local pack only")
 
 
+def target_stats(target, cap=200000):
+    """Count scannable files (outside .git/.vibescan) so an empty target can't read as clean."""
+    n = 0
+    for root, dirs, files in os.walk(target):
+        dirs[:] = [d for d in dirs if d not in (".git", ".vibescan")]
+        n += len(files)
+        if n >= cap:
+            break
+    return {"files": n}
+
+
 def select_rule_configs(target):
     """(config_paths, chosen_langs): always the local pack, plus one opengrep-rules
     language folder per language detected in the target."""
@@ -598,7 +757,7 @@ def select_rule_configs(target):
     return configs, chosen
 
 
-def run_sast(target, raw):
+def run_sast(target, raw, trust_config=False):
     out = raw / "sast.sarif"
     engine = "opengrep" if have("opengrep") else ("semgrep" if have("semgrep") else None)
     if not engine:
@@ -611,6 +770,10 @@ def run_sast(target, raw):
     cmd = [engine]
     for c in configs:
         cmd += ["--config", c]
+    if not trust_config and engine == "opengrep":
+        # Point opengrep at a filename that never exists, so a target-shipped
+        # .semgrepignore cannot exclude files. Built-in default ignores still apply.
+        cmd += ["--semgrepignore-filename", ".vibescan-no-semgrepignore"]
     cmd += ["--sarif", "--output", str(out),
             "--quiet", "--disable-version-check", str(target)]
     try:
@@ -688,6 +851,12 @@ def main():
     ap.add_argument("--url", help="also run passive DAST against this deployed URL (requires --authorized)")
     ap.add_argument("--authorized", action="store_true",
                     help="assert you own / are explicitly authorized to test --url")
+    ap.add_argument("--use-git-credentials", action="store_true",
+                    help="for a repo URL: let git use your existing credential helper "
+                         "(e.g. macOS Keychain) to clone a private repo you have access to")
+    ap.add_argument("--trust-target-config", action="store_true",
+                    help="honour scanner config shipped in the target (.gitleaks.toml, "
+                         ".gitleaksignore, .semgrepignore); ignored by default")
     args = ap.parse_args()
     no_install = args.no_install or os.environ.get("VIBESCAN_NO_INSTALL") == "1"
 
@@ -700,6 +869,7 @@ def main():
         if not raw.exists():
             print("error: no prior scan to render — run a full scan first", file=sys.stderr)
             sys.exit(1)
+        ensure_safe_out(target, target / ".vibescan")
         applicable, degraded = "gitleaks,opengrep,osv", ""
         try:
             exe = json.loads((raw / "execution.json").read_text())
@@ -715,7 +885,8 @@ def main():
         nr = subprocess.run([sys.executable, str(HERE / "normalize.py"),
                              str(target), str(raw), degraded, "", applicable])
         if nr.returncode != 0:
-            print("error: normalization failed — report not updated.", file=sys.stderr)
+            print("error: normalization failed — report not updated (see the error above).",
+                  file=sys.stderr)
             sys.exit(1)
         rr = subprocess.run([sys.executable, str(HERE / "render_html.py"), str(target)], stdout=DEVNULL)
         if rr.returncode != 0:
@@ -739,7 +910,7 @@ def main():
         target = dast_target_dir(url)
         out = target / ".vibescan"
         raw = out / "raw"
-        raw.mkdir(parents=True, exist_ok=True)
+        ensure_safe_out(target, out)
         baseline = ""
         if (out / "findings.json").exists():
             shutil.copy(out / "findings.json", out / "previous.json")
@@ -766,7 +937,7 @@ def main():
         print(f"html:     {out / 'report.html'}")
         return
 
-    target = resolve_target(args.target)
+    target = resolve_target(args.target, args.use_git_credentials)
     if not target.is_dir():
         print(f"error: target directory not found: {target}", file=sys.stderr)
         sys.exit(1)
@@ -778,8 +949,17 @@ def main():
 
     out = target / ".vibescan"
     raw = out / "raw"
-    raw.mkdir(parents=True, exist_ok=True)
+    ensure_safe_out(target, out)
     (raw / "engine_notes.json").unlink(missing_ok=True)
+    (raw / "target_stats.json").write_text(json.dumps(target_stats(target)))
+    baseline = ""
+    if (out / "findings.json").exists():
+        shutil.copy(out / "findings.json", out / "previous.json")
+        baseline = str(out / "previous.json")
+        print("-- prior scan found; will report changes since last run")
+    # Drop the old report now, so a run that aborts below cannot leave it looking current.
+    for stale in ("findings.json", "report.md", "report.html"):
+        (out / stale).unlink(missing_ok=True)
     pin_rules_to_lock(lockfile.load_lock())
     if verify_toolchain(raw):
         sys.exit(1)
@@ -790,18 +970,13 @@ def main():
             print(f"== {note} ==")
         _ts = _stage("update-check", _ts)
 
-    baseline = ""
-    if (out / "findings.json").exists():
-        shutil.copy(out / "findings.json", out / "previous.json")
-        baseline = str(out / "previous.json")
-        print("-- prior scan found; will report changes since last run")
-
+    note_target_config(target, raw, args.trust_target_config)
     degraded = []
-    if not run_gitleaks(target, raw):
+    if not run_gitleaks(target, raw, args.trust_target_config):
         print("-- secrets scan did not complete (engine missing or failed)")
         degraded.append("gitleaks")
     _ts = _stage("gitleaks", _ts)
-    if not run_sast(target, raw):
+    if not run_sast(target, raw, args.trust_target_config):
         print("-- SAST did not complete (engine missing or failed)")
         degraded.append("opengrep")
     _ts = _stage("sast", _ts)

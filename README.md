@@ -1,12 +1,31 @@
 # VibeScan — a Claude Skill for security scanning
 
-> **Installing:** upload only `vibescan.skill`. Any loose files shipped alongside it are for review/diffing, not for installation.
+> **Installing:** upload only `vibescan.skill` from the [releases](../../releases). The loose
+> files in this repo are for review and diffing, not for installation.
 
 A self-contained [Claude Skill](https://docs.claude.com) that scans code for exposed
 secrets, injection and other insecure patterns, AI-generated ("vibe-coded") anti-patterns,
 and known-vulnerable dependencies — then returns findings with severity, evidence, and
-plain-English fixes. No hosted service, no account: the scan runs entirely in Claude's
-code-execution sandbox using open-source engines.
+plain-English fixes. It can also passively check a running app (DAST), and roll up a whole
+GitHub organisation into one interactive report. No hosted service, no account: everything
+runs locally using open-source engines.
+
+**Current version: 0.4.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+
+## What's new in 0.4.0
+
+- **Organisation reports.** `scripts/scan_org.py` scans a whole GitHub org or a list of repos
+  in parallel (with resume), then `scripts/org_report.py` builds one interactive, self-contained
+  `org-report.html` plus `ORG_REPORT.md` and `org-findings.json`.
+- **Secrets deduplicated across repos.** The same key committed in ten repos is one group, with
+  a heuristic verdict (likely-real / unclear / test / placeholder / false-positive). Only a
+  masked prefix and a hash id ever reach the report.
+- **Secret undercount fixed.** Redacted gitleaks hits in one file used to collapse into a single
+  finding. The first re-scan after upgrading shows those fingerprints as changed once.
+
+Since 0.3.0 the scanner has also gained npm lockfile support, batched OSV queries, an opt-in for
+private repos (`--use-git-credentials`), and a hardening pass (symlink-safe output, target
+scanner config ignored by default, report-injection fixes, exact DAST loopback check).
 
 ## What it uses
 
@@ -15,7 +34,8 @@ code-execution sandbox using open-source engines.
 | Secrets | Gitleaks | MIT |
 | SAST (injection, XSS, etc.) | Opengrep / Semgrep engine + bundled `ai-patterns.yml` | LGPL 2.1 (engine); bundled pack is original |
 | SAST (multi-language, auto-selected) | opengrep-rules mirror | LGPL 2.1 + Commons Clause (no-sell) |
-| Dependency vulnerabilities | OSV.dev API | Apache 2.0 |
+| Dependency vulnerabilities | OSV.dev API (`package.json`, npm lockfiles, `requirements.txt`) | Apache 2.0 |
+| Passive DAST | `scripts/web_scan.py` (headers, TLS, cookies, CORS, exposed paths) | MIT |
 
 TruffleHog (AGPL) and Semgrep's registry / `--config auto` path (login + telemetry) are
 intentionally avoided. The opengrep-rules mirror carries a Commons Clause (no-sell) — this is a
@@ -29,6 +49,7 @@ Claude, or add the folder to your skills directory. Then just ask Claude things 
 - "Scan this code for security issues: …"
 - "Security-review the repo https://github.com/OWASP/NodeGoat"
 - "Check my project for hardcoded secrets and vulnerable dependencies"
+- "Scan every repo in my GitHub org and give me one report"
 
 ### Claude Code (put it on disk directly)
 
@@ -36,7 +57,7 @@ Account-skill sync into a Claude Code container can be flaky — if a session re
 isn't found, install it on disk yourself, which always works:
 
 ```bash
-git clone <your-repo-url> ~/.claude/skills/vibescan
+git clone https://github.com/shobhitbhatnagar/vibescan ~/.claude/skills/vibescan
 # or, from a checkout of this repo:
 bash install.sh
 ```
@@ -57,12 +78,51 @@ python scripts\scan.py  <dir-or-repo-url>        # Windows
 A repo URL is cloned durably into `~/.vibescan/repos/<name>/` and re-scans diff against the
 previous run. (`scripts/run_scan.sh` / `scan_repo.sh` remain as macOS/Linux shims.)
 
+Useful flags:
+
+| Flag | What it does |
+|---|---|
+| `--url <app> --authorized` | add a passive DAST pass against a deployed app you own (loopback needs no `--authorized`) |
+| `--use-git-credentials` | clone a private repo with **your own** git credential helper; VibeScan never sees the credential |
+| `--render <target>` | rebuild the report, merging your `manual.json` review findings |
+| `--trust-target-config` | honour the repo's own `.gitleaks.toml` / `.semgrepignore` (ignored by default) |
+| `--no-install` | don't auto-install missing engines; degrade instead |
+
+Credential URLs (`https://user:token@…`) are refused. `VIBESCAN_GITHUB_TOKEN` / `GITHUB_TOKEN`,
+if set, is used only to raise the GitHub API limit for `update.py` and is never written anywhere.
+
 **Platform coverage:** gitleaks (secrets) and OSV (dependencies) run natively everywhere,
 including Windows; SAST (semgrep/opengrep) has no native Windows build, so on native Windows the
 SAST stage degrades — use WSL for full coverage. Only `python3` and `git` are required.
 
-Engines auto-install on first run (with a notice) — missing ones degrade gracefully. Skip with
-`--no-install`; see [`references/engines.md`](references/engines.md).
+Engines auto-install on first run (with a notice) — missing ones degrade gracefully and the
+report says so (`scanStatus: partial`, never "clean"). See
+[`references/engines.md`](references/engines.md).
+
+## Scan a whole organisation
+
+```bash
+# every non-empty repo in an org (uses your own `gh` login)
+python3 scripts/scan_org.py --out ./acme-scan --gh-org acme --jobs 6
+
+# or a list of URLs, local dirs, or bare names joined with --base
+python3 scripts/scan_org.py --out ./acme-scan --list repos.txt \
+    --base https://github.com/acme --use-git-credentials
+```
+
+- Writes `status.tsv` and per-repo `logs/` into `--out`, and resumes: re-running skips repos
+  that already succeeded (`--rescan` forces them). `--limit N` does a trial run.
+- Finishes by building `org-report.html`, `ORG_REPORT.md` and `org-findings.json` in `--out`.
+  Rebuild them any time with `python3 scripts/org_report.py --status <out>/status.tsv --out <out>`.
+- The HTML report is a single file with a strict CSP and no external requests. Tabs: overview,
+  priority actions, repos (sortable, filterable, with a per-repo drawer), findings explorer,
+  deduplicated secrets, recurring issues, and coverage & method. Every table exports CSV.
+- Add your analysis by dropping these into `--out` before rebuilding:
+  - `org_notes.json` — summary, caveats, P0/P1 priority actions, sections, reviewed-repo verdicts
+  - `secrets_triage.json` — override a secret group's verdict by id
+
+Treat the org report as confidential: it lists where real secrets live. The plaintext values
+stay only in the cloned sources under `~/.vibescan/repos/` — protect or delete that folder.
 
 ## Trustworthy severity
 
@@ -74,8 +134,24 @@ How the headline risk band avoids false alarms:
   files are down-weighted one level, since they're rarely production risk.
 - **Honest headline** — when the score is driven entirely by low-confidence items, the report
   says so up front instead of leading with a scary number.
-- **Allowlist aware** — a repo's own `.gitleaks.toml` is respected, and inline
-  `# gitleaks:allow` works.
+- **Coverage honesty** — if an engine didn't run, the scan is `partial` and a zero-finding
+  result is `unknown`, not clean.
+- **Manual review folded in** — logic flaws you find (IDOR, tenant isolation, crypto misuse) go
+  in `.vibescan/manual.json` and are scored and diffed like engine findings; mark confirmed ones
+  `"verified": true`.
+
+## Pinned toolchain
+
+Engines and rules are pinned in `vibescan.lock` (versions, sha256, verification level, rules
+commit).
+
+```bash
+python3 scripts/update.py      # resolve latest, verify (cosign / checksums), rewrite the lock
+python3 scripts/doctor.py      # verify installed engines against the lock; non-zero on mismatch
+```
+
+A locked engine that doesn't match its hash aborts the scan (`VIBESCAN_VERIFY=permissive`
+downgrades that to a warning). Every report stamps the toolchain it ran with.
 
 ## Custom rules
 
@@ -83,6 +159,13 @@ Drop additional Opengrep/Semgrep `*.yml` files into `assets/rules/` — they're 
 automatically. Rule `severity: ERROR` maps to high, `WARNING` to medium, `INFO` to low.
 Multi-language coverage beyond this pack comes from the auto-selected opengrep-rules mirror
 (see License).
+
+## Tests
+
+```bash
+python3 tests/e2e_test.py      # 51 hermetic tests (fake secrets only); live cases need network
+python3 tests/validate.py      # reproducible validation bundle against public targets
+```
 
 ## License
 
