@@ -103,9 +103,10 @@ or run it with `--no-install` against engines already in `~/.vibescan/bin`. Writ
 (`scripts/run_scan.sh` and `scripts/scan_repo.sh` still work on macOS/Linux — they're thin
 shims that call `scan.py`.)
 
-This orchestrates the engines, then calls `normalize.py` and `render_html.py`. It writes three
+This orchestrates the engines, then calls `normalize.py` and `render_html.py`. It writes four
 files into the target's `.vibescan/` folder and prints their paths: `findings.json`
-(machine-readable), `report.md`, and `report.html`. If `.vibescan` (or `.vibescan/raw`) is a
+(machine-readable), `report.md`, `report.html` (static), and `dashboard.html` (interactive,
+tabbed: overview, findings explorer with every severity, secrets, recurring issues, coverage). If `.vibescan` (or `.vibescan/raw`) is a
 symlink, the scan refuses to write through it and exits non-zero. Symlinked report files are
 removed, not followed.
 
@@ -125,8 +126,9 @@ run under WSL for full coverage. Requirements are just `python3` and `git` (for 
 
 ### 3. Present the findings
 
-The scan writes three files into `<target>/.vibescan/`: `findings.json` (machine-readable),
-`report.md` (plain text), and `report.html` (renders in a browser).
+The scan writes four files into `<target>/.vibescan/`: `findings.json` (machine-readable),
+`report.md` (plain text), `report.html` (static page) and `dashboard.html` (interactive page:
+filter, search and drill into every finding). `--render` rebuilds both HTML pages.
 
 Read `report.md` (or `findings.json`) yourself and relay the substance. For each finding, go
 beyond the one-line `remediationText`: explain **what** is wrong, **why** it's dangerous, and
@@ -145,7 +147,8 @@ assessment. Either way, never present a `partial` or `failed` scan as "clean" or
 score.
 
 **Presenting the report file:** mention its path once, plainly, on a single line at the *end*
-of your response — e.g. "Report: `<path>/report.html`". Do not describe your own output as
+of your response — e.g. "Report: `<path>/dashboard.html`" (the interactive page; `report.html`
+is the static one). Do not describe your own output as
 polished, nice, clean, or shareable, and do not tell the user it's "the one to share" — state
 the path and let them decide what it's worth. Never lead with the file path; lead with the
 findings.
@@ -242,7 +245,7 @@ When you find these by reading the code, don't leave them in the chat only — w
 fingerprint is auto-computed if absent), then re-render so they appear in the same report:
 
 ```bash
-python3 "$VS/scripts/scan.py" --render <target>   # merges manual.json, rebuilds report.html/md
+python3 "$VS/scripts/scan.py" --render <target>   # merges manual.json, rebuilds report.html/md + dashboard.html
 ```
 
 Example `manual.json`:

@@ -840,6 +840,20 @@ def run_web(url, out_path):
     return data.get("status") == "success" and isinstance(data.get("findings"), list)
 
 
+def render_dashboard(target):
+    """Interactive tabbed dashboard (<target>/.vibescan/dashboard.html). Non-fatal."""
+    out = Path(target) / ".vibescan"
+    r = subprocess.run([sys.executable, str(HERE / "org_report.py"), str(target), "--single",
+                        "--out", str(out), "--notes", str(out / "dashboard_notes.json"),
+                        "--triage", str(out / "secrets_triage.json")],
+                       stdout=DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        msg = (r.stderr or "").strip().splitlines()
+        print("-- warning: interactive dashboard not written" + (f" ({msg[-1]})" if msg else ""))
+        return False
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description="VibeScan cross-platform scanner")
     ap.add_argument("target", help="local directory or public git repo URL")
@@ -892,7 +906,10 @@ def main():
         if rr.returncode != 0:
             print("-- warning: HTML report generation failed (findings.json and report.md still written)")
         out = target / ".vibescan"
+        dash = render_dashboard(target)
         print(f"re-rendered with manual findings:\n  {out / 'report.html'}")
+        if dash:
+            print(f"  {out / 'dashboard.html'}")
         return
 
     # Positional target that is a running-app URL (not a git repo) -> DAST scan.
@@ -935,6 +952,8 @@ def main():
         print(f"\nfindings: {out / 'findings.json'}")
         print(f"report:   {out / 'report.md'}")
         print(f"html:     {out / 'report.html'}")
+        if render_dashboard(target):
+            print(f"dashboard: {out / 'dashboard.html'}")
         return
 
     target = resolve_target(args.target, args.use_git_credentials)
@@ -958,7 +977,7 @@ def main():
         baseline = str(out / "previous.json")
         print("-- prior scan found; will report changes since last run")
     # Drop the old report now, so a run that aborts below cannot leave it looking current.
-    for stale in ("findings.json", "report.md", "report.html"):
+    for stale in ("findings.json", "report.md", "report.html", "dashboard.html"):
         (out / stale).unlink(missing_ok=True)
     pin_rules_to_lock(lockfile.load_lock())
     if verify_toolchain(raw):
@@ -1015,11 +1034,14 @@ def main():
                        stdout=DEVNULL)
     if r.returncode != 0:
         print("-- warning: HTML report generation failed (findings.json and report.md still written)")
+    dash = render_dashboard(target)
     _ts = _stage("render-html", _ts)
 
     print(f"\nfindings: {out / 'findings.json'}")
     print(f"report:   {out / 'report.md'}")
     print(f"html:     {out / 'report.html'}")
+    if dash:
+        print(f"dashboard: {out / 'dashboard.html'}")
     _stage("finalize", _ts)
 
 

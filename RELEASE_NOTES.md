@@ -1,5 +1,27 @@
 # VibeScan — Release Notes
 
+## v0.4.3 — interactive dashboard for single-repo scans
+
+### New
+- **`<target>/.vibescan/dashboard.html`.** Every scan (and every `--render`) now also writes the
+  interactive, tabbed page that until now only came from an org roll-up. It is scoped to one
+  repo: the brand reads "repository report", the KPIs show the repo's risk, score, secrets,
+  manual crit/high and findings by severity, and the overview lists the files with the most
+  serious findings.
+- **The findings explorer holds every finding at every severity**, not just critical/high, with
+  no per-repo cap. Recurring issues are the ones that occur more than once in the repo.
+- **`org_report.py --single`** builds the same page by hand from one scanned directory and
+  writes only `dashboard.html`. It refuses more than one target, `--root` or `--status`.
+
+### Changed
+- If the dashboard can't be built, the scan warns and carries on; `findings.json`, `report.md`
+  and `report.html` are unaffected. A stale `dashboard.html` is removed at the start of a scan.
+
+### Tested
+- 60 hermetic tests (two new: `--single` keeps all 400 findings across five severities; scan and
+  `--render` write the dashboard and pick up `manual.json`). Checked in a browser on a real
+  312-finding scan: six tabs, no console errors, file drill-down works.
+
 ## v0.4.2 — runs in Codex and Cursor
 
 ### New
