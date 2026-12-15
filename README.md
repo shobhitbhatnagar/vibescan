@@ -1,16 +1,22 @@
-# VibeScan — a Claude Skill for security scanning
+# VibeScan — a security-scanning skill for Claude Code, Codex and Cursor
 
-> **Installing:** upload only `vibescan.skill` from the [releases](../../releases). The loose
-> files in this repo are for review and diffing, not for installation.
+> **Installing:** in Claude, upload `vibescan.skill` from the [releases](../../releases). For
+> Codex or Cursor, run `bash install.sh --codex` / `--cursor` from a checkout (see below).
 
-A self-contained [Claude Skill](https://docs.claude.com) that scans code for exposed
+A self-contained agent skill for Claude, OpenAI Codex and Cursor that scans code for exposed
 secrets, injection and other insecure patterns, AI-generated ("vibe-coded") anti-patterns,
 and known-vulnerable dependencies — then returns findings with severity, evidence, and
 plain-English fixes. It can also passively check a running app (DAST), and roll up a whole
 GitHub organisation into one interactive report. No hosted service, no account: everything
 runs locally using open-source engines.
 
-**Current version: 0.4.1** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+**Current version: 0.4.2** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+
+## What's new in 0.4.2
+
+- **Runs in Codex and Cursor as well as Claude.** All three read the same `SKILL.md` folder.
+  `bash install.sh --codex`, `--cursor` or `--all` puts it in the right place, and SKILL.md
+  now calls the scripts by the skill's own path, so it works from any project folder.
 
 ## What's new in 0.4.1
 
@@ -70,6 +76,42 @@ bash install.sh
 
 Then run "scan" in that session. (If your Code environment lists skills under a different path,
 point `install.sh` at it: `bash install.sh /that/path/.claude/skills`.)
+
+### OpenAI Codex
+
+```bash
+bash install.sh --codex        # -> ${CODEX_HOME:-~/.codex}/skills/vibescan
+```
+
+Start a new Codex session and ask: `Use $vibescan to scan this repo`. Naming the skill with
+`$vibescan` is the reliable way to invoke it. Codex drops skill descriptions from the model's
+context when many skills are installed, and then it won't pick VibeScan on its own.
+
+Codex's sandbox blocks network access by default, so engine installs, the rules fetch and OSV
+need either approval when prompted or network access for the session, for example:
+
+```bash
+codex -c sandbox_workspace_write.network_access=true --add-dir ~/.vibescan
+```
+
+If your Codex setup also uses a domain allowlist, allow `api.osv.dev`, `github.com` and
+`objects.githubusercontent.com`. Without network access the scan still runs, but it is marked
+`partial` and says the dependency check didn't run.
+
+### Cursor
+
+```bash
+bash install.sh --cursor       # -> ~/.cursor/skills/vibescan
+```
+
+Open a new Agent chat and ask for a security scan (or mention VibeScan). Cursor's agent runs
+the scanner in its terminal; approve the command when asked.
+
+### All three at once
+
+```bash
+bash install.sh --all
+```
 
 ## Run standalone
 
@@ -169,7 +211,7 @@ Multi-language coverage beyond this pack comes from the auto-selected opengrep-r
 ## Tests
 
 ```bash
-python3 tests/e2e_test.py      # 57 hermetic tests (fake secrets only); live cases need network
+python3 tests/e2e_test.py      # 58 hermetic tests (fake secrets only); live cases need network
 python3 tests/validate.py      # reproducible validation bundle against public targets
 ```
 

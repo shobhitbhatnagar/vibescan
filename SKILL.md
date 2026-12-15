@@ -5,8 +5,8 @@ description: Scan code for security vulnerabilities, exposed secrets, insecure d
 
 # VibeScan
 
-A self-contained security scanner. It runs real analysis engines inside the code-execution
-sandbox — **static** analysis over source (secrets, dependency CVEs, insecure patterns) and
+A self-contained security scanner. It runs real analysis engines locally (in your shell or the
+agent's code-execution sandbox) — **static** analysis over source (secrets, dependency CVEs, insecure patterns) and
 **passive dynamic** analysis over a running app (security headers, TLS, cookies, CORS, exposed
 paths) — with no hosted API or account. Findings from every engine, plus your own manual/dynamic
 testing, normalize into one report with plain-English remediation.
@@ -84,10 +84,21 @@ alike. It accepts either a local directory or a public repo URL and handles clon
 
 ### 2. Run the scan
 
+**Script paths are relative to this skill's own folder** (the folder holding this SKILL.md), not
+to the user's project. Claude Code, Codex and Cursor all run commands from the user's working
+directory, so call the script by its full path. Typical install locations:
+`~/.claude/skills/vibescan`, `~/.codex/skills/vibescan` (or `$CODEX_HOME/skills/vibescan`),
+`~/.cursor/skills/vibescan`. Below, `$VS` stands for that folder.
+
 ```bash
-python3 scripts/scan.py <dir-or-repo-url>        # macOS / Linux
-python scripts\scan.py  <dir-or-repo-url>        # Windows
+python3 "$VS/scripts/scan.py" <dir-or-repo-url>        # macOS / Linux
+python "%VS%\scripts\scan.py" <dir-or-repo-url>         # Windows
 ```
+
+If the agent's sandbox blocks network access, the engine installs, the rules fetch and OSV
+degrade (the scan is then `partial`); ask the user to approve network access for the command,
+or run it with `--no-install` against engines already in `~/.vibescan/bin`. Writing to
+`~/.vibescan/` (engine cache, cloned repos) also needs write access outside the project.
 
 (`scripts/run_scan.sh` and `scripts/scan_repo.sh` still work on macOS/Linux — they're thin
 shims that call `scan.py`.)
@@ -153,7 +164,7 @@ flag is a test fixture worth verifying"), don't lead with the scary number.
 ### History and re-scans
 
 The scan writes `findings.json` and `report.md` into `<target>/.vibescan/`. **In a persistent
-environment (Claude Code, Cowork, or any real filesystem) these survive between runs and
+environment (Claude Code, Codex, Cursor, or any real filesystem) these survive between runs and
 sessions** — so on a re-scan the runner automatically snapshots the prior `findings.json` and
 diffs against it using the stable `fingerprint` hashes. The report then opens with a
 **Changes since last scan** line (new / fixed / still-open), new findings are tagged 🆕, and
@@ -163,7 +174,7 @@ When a re-scan has a diff, lead your summary with it: "Since the last scan you f
 Z is still open; here's one new issue." Before scanning a repo you've seen before, it's worth
 checking whether `.vibescan/findings.json` already exists and mentioning the prior result.
 
-Note: in the ephemeral claude.ai sandbox the filesystem resets between sessions, so history
+Note: in an ephemeral sandbox (for example claude.ai or a cloud agent) the filesystem resets between sessions, so history
 only holds within a single conversation unless the user saves `findings.json` somewhere durable
 (commits it, or keeps a baseline they re-supply).
 
@@ -177,7 +188,7 @@ short list of well-known exposed paths (`.env`, `.git/config`). GET/HEAD only �
 Run it as part of a scan and it folds into the same report:
 
 ```bash
-python3 scripts/scan.py <repo-or-dir> --url https://the-app.example.com --authorized
+python3 "$VS/scripts/scan.py" <repo-or-dir> --url https://the-app.example.com --authorized
 ```
 
 **Authorization is mandatory and is your responsibility to establish.** DAST sends real
@@ -231,7 +242,7 @@ When you find these by reading the code, don't leave them in the chat only — w
 fingerprint is auto-computed if absent), then re-render so they appear in the same report:
 
 ```bash
-python3 scripts/scan.py --render <target>   # merges manual.json, rebuilds report.html/md
+python3 "$VS/scripts/scan.py" --render <target>   # merges manual.json, rebuilds report.html/md
 ```
 
 Example `manual.json`:
@@ -269,8 +280,8 @@ When the user asks to scan an org, a list of repos, or "everything", use the bat
 the org report instead of looping scan.py by hand:
 
 ```bash
-python3 scripts/scan_org.py --out <batch-dir> --gh-org <org> --jobs 4 [--use-git-credentials]
-python3 scripts/scan_org.py --out <batch-dir> --list repos.txt --base https://github.com/<org>
+python3 "$VS/scripts/scan_org.py" --out <batch-dir> --gh-org <org> --jobs 4 [--use-git-credentials]
+python3 "$VS/scripts/scan_org.py" --out <batch-dir> --list repos.txt --base https://github.com/<org>
 ```
 
 `--gh-org` lists repos with the user's own `gh` login and skips empty ones (`--include-archived`
@@ -281,8 +292,8 @@ a big org. Pass `--use-git-credentials` only when the user asks for private repo
 scan.py. At the end it runs `org_report.py`, which you can also run on its own to rebuild:
 
 ```bash
-python3 scripts/org_report.py --status <batch-dir>/status.tsv --meta <batch-dir>/repos.json --out <batch-dir>
-python3 scripts/org_report.py --root ~/.vibescan/repos/github.com/<org> --out <dir>   # no status file
+python3 "$VS/scripts/org_report.py" --status <batch-dir>/status.tsv --meta <batch-dir>/repos.json --out <batch-dir>
+python3 "$VS/scripts/org_report.py" --root ~/.vibescan/repos/github.com/<org> --out <dir>   # no status file
 ```
 
 It writes `org-report.html` (interactive: overview, priority actions, sortable/filterable repos,
@@ -355,12 +366,12 @@ For reproducible, verified runs, the engines and rules are pinned in `vibescan.l
 (exact versions, artifact sha256, verification level, and the rules commit). Scans run
 against the lock; refreshing it is a deliberate step, not something that happens mid-scan.
 
-- `python3 scripts/update.py` — resolve the latest opengrep + gitleaks releases and the
+- `python3 "$VS/scripts/update.py"` — resolve the latest opengrep + gitleaks releases and the
   latest opengrep-rules commit, download and verify each at the strongest level upstream
   supports (cosign signature for opengrep; signed checksums, else plain checksums, for
   gitleaks), install the engines, and write `vibescan.lock`. `--dry-run` resolves and
   prints the plan without downloading.
-- `python3 scripts/doctor.py` — verify the installed engines against the lock (hash match),
+- `python3 "$VS/scripts/doctor.py"` — verify the installed engines against the lock (hash match),
   report the verification level for each, and run the cached staleness check. Non-zero exit
   on a hash mismatch, so it can gate CI. `--refresh` forces a fresh staleness check.
 - At scan time, a cached (daily) staleness check prints a one-line, non-blocking notice when

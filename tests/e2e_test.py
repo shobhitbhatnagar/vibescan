@@ -620,6 +620,25 @@ def _():
     assert want <= names, want - names
 
 
+@case(HERMETIC, "v0.4.2: install.sh --all installs for Claude, Codex and Cursor")
+def _():
+    home = _mkdtemp()
+    codex = home / "codexhome"
+    env = {**os.environ, "HOME": str(home), "CODEX_HOME": str(codex)}
+    r = subprocess.run(["bash", str(ROOT / "install.sh"), "--all"], env=env,
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    for d in (home / ".claude/skills/vibescan", codex / "skills/vibescan", home / ".cursor/skills/vibescan"):
+        assert (d / "SKILL.md").is_file() and (d / "scripts/scan.py").is_file(), d
+        assert os.access(d / "scripts/scan.py", os.X_OK), d
+    assert (codex / "skills/vibescan/agents/openai.yaml").is_file()
+    head = (home / ".cursor/skills/vibescan/SKILL.md").read_text().split("---")[1]
+    desc = [l for l in head.splitlines() if l.startswith("description:")][0][len("description:"):].strip()
+    assert "name: vibescan" in head and 0 < len(desc) <= 1024, len(desc)
+    bad = subprocess.run(["bash", str(ROOT / "install.sh"), "--bogus"], env=env, capture_output=True, timeout=30)
+    assert bad.returncode == 2
+
+
 @case(HERMETIC, "P1#8: requirements.txt parser (unit)")
 def _():
     m = _load("osv_deps")
