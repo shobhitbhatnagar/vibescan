@@ -1,0 +1,24 @@
+{
+  "engines": {
+    "gitleaks": {
+      "sha256": "ba52fb1bfabbcde42f032afad3d6e0b19dff8ed105229a16e7caa338bbc0e84f",
+      "source": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz",
+      "verification": "checksum-only",
+      "version": "v8.30.1"
+    },
+    "opengrep": {
+      "sha256": "0beb60121c3f1702c0aee34c0a7ca02599902f16676f54e4a95f317838f19bdd",
+      "source": "https://github.com/opengrep/opengrep/releases/download/v2.1.0/opengrep_osx_arm64",
+      "verification": "cosign-signature",
+      "version": "v2.1.0"
+    }
+  },
+  "generatedAt": "2026-12-15T16:45:41.929464+00:00",
+  "rules": {
+    "branch": "main",
+    "commit": "f1d2b562b414783763fd02a6ed2736eaed622efa",
+    "repo": "opengrep/opengrep-rules",
+    "verification": "commit-pinned"
+  },
+  "schema": 1
+}

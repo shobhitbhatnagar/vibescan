@@ -1,16 +1,6 @@
 ---
 name: vibescan
-description: >-
-  Scan code for security vulnerabilities, exposed secrets, insecure dependencies,
-  and AI-generated ("vibe-coded") anti-patterns, then return findings with severity,
-  evidence, and copy-pasteable fixes. Use this whenever the user asks to scan, audit,
-  security-review, or check code for secrets/vulnerabilities/vulns/CVEs — whether they
-  paste a snippet, point at a local directory, or give a public git repo URL — even if
-  they don't say the word "VibeScan". Also trigger on "is this code safe", "find hardcoded
-  keys", "check my dependencies", or "review this for injection". When it triggers, actually
-  run the scanner (scripts/scan.py) to produce the report files — do not substitute a
-  freehand manual code read, which produces no report and skips the deterministic
-  secret/dependency coverage.
+description: Scan code for security vulnerabilities, exposed secrets, insecure dependencies, and AI-generated ("vibe-coded") anti-patterns, then return findings with severity, evidence, and copy-pasteable fixes. Use this whenever the user asks to scan, audit, security-review, or check code for secrets/vulnerabilities/vulns/CVEs — whether they paste a snippet, point at a local directory, give a public git repo URL, or want a whole GitHub org or list of repos scanned into one org report — even if they don't say the word "VibeScan". Also trigger on "is this code safe", "find hardcoded keys", "check my dependencies", or "review this for injection". When it triggers, actually run the scanner (scripts/scan.py) to produce the report files — do not substitute a freehand manual code read, which produces no report and skips the deterministic secret/dependency coverage.
 ---
 
 # VibeScan
@@ -43,7 +33,7 @@ review adds what they can't reach.
 | `secret_exposure` | Gitleaks (MIT) | AWS keys, tokens, private keys, hardcoded passwords |
 | `injection` / `insecure_pattern` | Opengrep/Semgrep (LGPL 2.1) + bundled pack, plus the auto-selected opengrep-rules mirror | SQLi, command injection, XSS sinks, path traversal, SSRF, `eval()` across PHP/Go/Java/Ruby/C#/… |
 | `ai_specific` | `assets/rules/ai-patterns.yml` | hallucinated packages, insecure defaults typical of AI-generated code |
-| `dependency_risk` | OSV.dev (Apache 2.0) | known-vulnerable **pinned** versions in `package.json` (npm) / `requirements.txt` (PyPI). Version ranges and lockfiles beyond these are not yet resolved. |
+| `dependency_risk` | OSV.dev (Apache 2.0) | known-vulnerable versions from npm `package-lock.json` / `npm-shrinkwrap.json` (v1–v3, full transitive tree), plus **pinned** versions in `package.json` (npm) / `requirements.txt` (PyPI — `==` pins incl. extras, markers and `--hash`) where no lockfile covers them. Unpinned names, ranges and `-r` includes are listed as not assessed (scan becomes `partial`). Ranges without a lockfile, and other ecosystems' lockfiles, are not yet resolved. |
 | DAST (passive) | `web_scan.py` against a deployed URL | missing HSTS/CSP, insecure cookie flags, wildcard CORS, exposed `.env`/`.git`, TLS issues |
 | `review` (manual) | your analysis via `manual.json` | IDOR, tenant isolation, broken auth, crypto misuse — logic flaws engines miss |
 
@@ -71,9 +61,19 @@ alike. It accepts either a local directory or a public repo URL and handles clon
   defaulting to `.js` if unknown (broadest SAST coverage).
 - **Local directory** — pass the path as-is.
 - **Public git repo URL** — pass the URL directly; `scan.py` clones it into
-  `~/.vibescan/repos/<name>/` (a durable location, not a temp dir the OS purges) and scans there,
-  so a re-scan diffs against the previous run. **Do not clone into `/tmp` yourself.** Only scan
-  public repos; never enter credentials to reach a private one.
+  `~/.vibescan/repos/<host>/<owner>/<repo>-<hash>/` (a durable location, not a temp dir the OS
+  purges) and scans there, so a re-scan diffs against the previous run. **Do not clone into
+  `/tmp` yourself.** Browser URLs such as `…/tree/main/src` clone the repository root. A URL with
+  embedded credentials (`user:token@host`), a query string, or a fragment is refused.
+  By default the clone is anonymous (credential helpers disabled), so a private repo fails
+  cleanly. Never enter, ask for, or embed credentials yourself. If a clone fails, do **not**
+  retry with `--use-git-credentials` on your own: tell the user the anonymous clone failed and
+  ask whether the repo is private and whether they want you to use their existing git
+  credentials. Only after they say yes, pass `--use-git-credentials`: git then uses their own
+  already-configured credential helper (e.g. macOS Keychain), exactly like a manual
+  `git clone`; VibeScan never sees the secret.
+  A cloned repo is untrusted: if it commits its own `.vibescan/` folder (a fake baseline or
+  manual findings), that folder is removed from the cache clone and ignored.
 - **Running-app URL** (e.g. `http://localhost:4321/`, a deployed site) — this is a valid target:
   pass it straight to `scan.py` and it runs a **passive DAST** scan and produces a report. Do NOT
   respond that "VibeScan only scans source" — a running URL is scanned dynamically, not statically.
@@ -94,7 +94,16 @@ shims that call `scan.py`.)
 
 This orchestrates the engines, then calls `normalize.py` and `render_html.py`. It writes three
 files into the target's `.vibescan/` folder and prints their paths: `findings.json`
-(machine-readable), `report.md`, and `report.html`.
+(machine-readable), `report.md`, and `report.html`. If `.vibescan` (or `.vibescan/raw`) is a
+symlink, the scan refuses to write through it and exits non-zero. Symlinked report files are
+removed, not followed.
+
+**Target-shipped scanner config is ignored by default.** A repo's `.gitleaks.toml`,
+`.gitleaksignore`, and `.semgrepignore` can suppress findings (e.g. an allowlist of every path),
+so the scan uses VibeScan's own defaults and records in the report's coverage notes that the
+target shipped such files. Pass `--trust-target-config` only for the user's own repo when they
+want their allowlists honoured; the report then says that suppression was applied. Inline
+`gitleaks:allow` / `nosemgrep` comments are still honoured.
 
 **Engines & platforms.** On first run any missing engine is auto-installed with a printed
 notice — gitleaks into `~/.vibescan/bin`, semgrep into the user site; OSV needs nothing. Pass
@@ -118,7 +127,8 @@ Close with the overall risk band and the two or three changes that matter most.
 not run, and a zero-finding result does **not** mean the code is safe. Never say "clean" or
 "no issues" for a `partial` or `failed` scan. Say the assessment is incomplete, name which
 engines did not run, and treat any findings as a floor. When such a scan finds nothing,
-`overallRisk` is `unknown` and `riskScore` is `null`; when it does find issues, the score
+`overallRisk` is `unknown` and `riskScore` is `null` (the same applies to a target with no
+files: nothing was scanned, so it is never "clean"); when it does find issues, the score
 stands but is a floor (minimum known risk, flagged with `riskScoreQualifier`), not a full
 assessment. Either way, never present a `partial` or `failed` scan as "clean" or as a settled
 score.
@@ -244,6 +254,79 @@ Manual findings are scored and diffed exactly like engine findings, so a serious
 correctly drives the headline band — and the report becomes the complete picture, engines plus
 your analysis, rather than a partial machine result with the real risks stranded in chat.
 
+`manual.json` stays in `.vibescan/` and is merged into every later scan and render until you
+edit or delete it. If it is not valid JSON, is not `{"findings": [...]}`, or holds a finding that
+is not an object, the scan or render stops with a non-zero exit and an error that names the
+problem. No report is written; the error is never treated as "no manual findings". Fix the file
+and re-run. `lineStart`/`lineEnd` must be positive integers; anything else is dropped.
+
+Add `"verified": true` to a manual finding you confirmed by reading the code yourself (as
+opposed to one a review subagent reported). Reports mark verified findings with ✔.
+
+## Organisation scans — many repos, one report
+
+When the user asks to scan an org, a list of repos, or "everything", use the batch runner and
+the org report instead of looping scan.py by hand:
+
+```bash
+python3 scripts/scan_org.py --out <batch-dir> --gh-org <org> --jobs 4 [--use-git-credentials]
+python3 scripts/scan_org.py --out <batch-dir> --list repos.txt --base https://github.com/<org>
+```
+
+`--gh-org` lists repos with the user's own `gh` login and skips empty ones (`--include-archived`
+to keep archived). `--list` takes URLs, local dirs, or bare names joined to `--base`. Each repo
+runs in its own scan.py; `<batch-dir>/status.tsv` and `logs/` record every run, and re-running
+resumes (only failed or new repos are scanned; `--rescan` forces all). Try `--limit 5` first on
+a big org. Pass `--use-git-credentials` only when the user asks for private repos — same rule as
+scan.py. At the end it runs `org_report.py`, which you can also run on its own to rebuild:
+
+```bash
+python3 scripts/org_report.py --status <batch-dir>/status.tsv --meta <batch-dir>/repos.json --out <batch-dir>
+python3 scripts/org_report.py --root ~/.vibescan/repos/github.com/<org> --out <dir>   # no status file
+```
+
+It writes `org-report.html` (interactive: overview, priority actions, sortable/filterable repos,
+findings explorer, deduplicated secrets, recurring issues, coverage; every table exports CSV,
+every repo opens a drawer), `ORG_REPORT.md`, and `org-findings.json` (schema `vibescan-org/1`).
+
+**Secrets are deduplicated by value.** gitleaks output is redacted, so the org report reads the
+matched value back from the clone *in memory*, groups identical values across repos, and keeps
+only a masked prefix plus a 12-char hash id. It gives each group a heuristic verdict
+(`likely-real`, `unclear`, `test`, `placeholder`, `false-positive`); "likely-real" is a
+provider key format (AKIA, sk-proj, CFPAT-, xox…, AIza, JWT…) or a high-randomness value in a
+committed `.env`, outside tests. It is never "confirmed". The raw values stay in the clones under
+`~/.vibescan/repos/`, so treat those as sensitive.
+
+**Then do the analyst pass — that is what makes the report useful.** The engine roll-up alone is
+volume. After the batch:
+
+1. Open the Secrets tab or `org-findings.json` → `secrets`, check the likely-real and the
+   prod-path unclear groups at their locations, and record verdicts in
+   `<batch-dir>/secrets_triage.json`:
+   `{"triage": [{"id": "<hash id>", "verdict": "real|likely-real|unclear|test|placeholder|false-positive", "reason": "…"}]}`
+2. Pick the repos that matter (APIs, auth, multi-tenant services, templates, agents/MCP, the
+   top of the risk ranking), do the manual logic review per repo, write each repo's
+   `manual.json`, and `scan.py --render <repo>` it.
+3. Write `<batch-dir>/org_notes.json` with the narrative:
+
+```json
+{ "title": "acme — organisation security review",
+  "classification": "Confidential — internal security findings.",
+  "summary": "Two or three sentences: scope, the most urgent work, the highest-leverage fix.",
+  "caveats": ["Shallow clones: history not scanned."],
+  "priorityActions": [{"priority": "P0", "title": "…", "detail": "…", "repos": ["…"], "locations": ["path:line"]}],
+  "sections": [{"heading": "Templates: insecure defaults", "paragraphs": ["…"], "bullets": ["…"]}],
+  "reviewedRepos": [{"repo": "…", "verdict": "clean|issues", "note": "…"}] }
+```
+
+4. Re-run `org_report.py`; it merges the triage, notes and every repo's manual findings.
+
+Present the result like a single-repo report, but org-wide: lead with P0 (secrets to rotate and
+confirmed logic flaws), then templates or shared roots behind the recurring issues, then
+coverage caveats (partial scans, shallow history, how many repos were manually reviewed). Do not
+publish or share the org report anywhere without the user's explicit go-ahead — it maps where
+credentials live.
+
 ## Adding your own rules
 
 `assets/rules/` holds Opengrep YAML rule files. A starter `ai-patterns.yml` ships with the
@@ -291,7 +374,7 @@ the toolchain: engine versions, verification level, and the rules commit. With n
 scans still run but are stamped as unpinned.
 
 
-Environment flags: `VIBESCAN_VERIFY=permissive` downgrades lock hard-fails to warnings; `VIBESCAN_OFFLINE=1` disables VibeScan's own built-in network operations (rules fetch, OSV, GitHub queries) — it is not an OS-level network sandbox and does not block a target DAST loopback socket; `VIBESCAN_TIMING=1` prints per-stage wall time to stderr for diagnosing slow scans; `--no-update-check` skips the staleness check.
+Environment flags: `VIBESCAN_VERIFY=permissive` downgrades lock hard-fails to warnings; `VIBESCAN_OFFLINE=1` disables VibeScan's own built-in network operations (rules fetch, OSV, GitHub queries) — it is not an OS-level network sandbox and does not block a target DAST loopback socket; `VIBESCAN_TIMING=1` prints per-stage wall time to stderr for diagnosing slow scans; `--no-update-check` skips the staleness check; `--trust-target-config` honours a target's own `.gitleaks.toml` / `.gitleaksignore` / `.semgrepignore` (ignored by default); `VIBESCAN_GITHUB_TOKEN` (or `GITHUB_TOKEN`) is optional and lifts the GitHub REST limit from 60 to 5,000 requests/hour for `update`/`doctor`/staleness checks — it is read from the environment only, sent only to `api.github.com`, and never written to the lock or reports. Without a token, release and rules resolution fall back to the github.com release redirect and `git ls-remote`, which are not subject to the REST limit. Never ask the user to paste a token into chat; they set it in their own shell.
 
 ## Notes
 

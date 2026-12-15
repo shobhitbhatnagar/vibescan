@@ -1,7 +1,113 @@
 # VibeScan — Release Notes
 
-## v0.3.0 — Pinned toolchain, verified rules, and coverage-honest reporting
+## v0.4.0 — organisation reports
 
+### New
+- **`scripts/scan_org.py`**: a batch runner for a whole org or a repo list. It takes
+  `--gh-org ORG` (via the user's own `gh` login; skips empty repos) or `--list`, with parallel
+  `--jobs`, a per-repo `--timeout`, resume (`status.tsv`, `--rescan`), `--limit` for trial runs,
+  and `--use-git-credentials` passed through to scan.py. It refuses credential URLs and finishes
+  by building the org report.
+- **`scripts/org_report.py` + `assets/org_report.html`** produce one report across many scanned
+  repos:
+  - `org-report.html` is interactive and self-contained (strict CSP, no external requests). Its
+    tabs: overview KPIs, risk-band roll-up, priority actions, a sortable and filterable repo
+    table, a findings explorer, deduplicated secrets, recurring issues, and coverage & method.
+    It also has a per-repo drawer with deep links to the code and the repo report, and every
+    table exports CSV (formula-safe).
+  - `ORG_REPORT.md` is the same content as Markdown.
+  - `org-findings.json` uses schema `vibescan-org/1`.
+- **Secret deduplication by value across repos.** Values are read back from the clone in memory
+  and only a masked prefix plus a hash id is emitted; gitleaks author/email are never carried.
+  Each group gets a heuristic verdict (likely-real / unclear / test / placeholder /
+  false-positive) based on provider key formats, committed `.env` files, test/doc paths and
+  randomness. A production-path flag is set too.
+- **Analyst inputs.** `secrets_triage.json` overrides verdicts by id. `org_notes.json` supplies
+  the narrative: summary, caveats, P0/P1 priority actions, sections, and reviewed-repo verdicts.
+- **`"verified": true`** on a manual finding is carried through and shown as ✔.
+
+### Fixed
+- **Secrets were undercounted.** gitleaks runs with `--redact`, so every secret's match text was
+  `REDACTED` and all secrets of one rule in one file shared a fingerprint and collapsed into one
+  finding. Redacted hits now include the line in the fingerprint. On the 1,410-repo test org,
+  95,876 raw hits had normalized to 3,208 findings. **This changes secret fingerprints once**:
+  the first re-scan after upgrading shows those findings as new or fixed in the diff.
+- Corrected the docs: `raw/gitleaks.json` is redacted. The plaintext secrets live in the cloned
+  sources under `~/.vibescan/repos/`, and that is what needs protecting.
+
+## v0.3.2 — hardening from the council review (P0 + P1)
+
+### Security (P0)
+- **Output can't be redirected.** A symlinked `.vibescan/` (or `raw/`) is refused; symlinked report
+  files are removed and every write uses `O_NOFOLLOW`, so a hostile repo can't make a scan overwrite
+  files elsewhere.
+- **Target scanner config is ignored by default.** A repo's own `.gitleaks.toml`, `.gitleaksignore`
+  and `.semgrepignore` could suppress every finding. They are now ignored and disclosed in the
+  report; `--trust-target-config` honours them for the user's own repo.
+- **Report injection fixed.** `manual.json` / engine fields are type-checked (`lineStart` must be a
+  positive integer) and escaped in HTML and Markdown, so text can't inject markup or fake headings.
+- **Malformed `manual.json` fails loudly** (non-zero exit, file and line named) instead of silently
+  dropping manual findings.
+- **Credential URLs refused.** `https://user:token@host/...` is rejected without echoing it; URLs
+  with a query or fragment are refused too.
+- **DAST loopback check is exact.** Only `localhost` and real loopback IPs are auto-authorized —
+  `127.evil.com`, `0.0.0.0`, `localhost.evil.com` now need `--authorized`.
+- **`install.sh` ships the lockfile**, `VERSION` and licences, so installed copies verify engines.
+
+### Correctness (P1)
+- `requirements.txt`: extras, environment markers, `--hash`, continuations and `===` pins are parsed;
+  bare names and ranges are reported as not assessed; `-r`/`-c` includes are listed.
+- OSV advisories de-duplicated across aliases (GHSA / PYSEC / CVE).
+- Empty target reports `unknown`, never clean.
+- Symlinked dependency manifests (e.g. pointing outside the repo) are skipped, not read.
+- DAST no longer follows a redirect to another host.
+- A repo that commits its own `.vibescan/` (fake baseline / manual findings) has it removed from the
+  cache clone.
+- `update.py` stages all downloads before installing any, and refuses to lower an engine's
+  verification level in strict mode.
+- `/tree/<branch>/…` browser URLs clone the repository root.
+- `references/scoring.md` and `references/engines.md` match the code.
+
+### 0.3.1 regressions fixed
+- The GitHub token is no longer forwarded when an API request redirects.
+- The clone-failure hint no longer reads as an instruction to retry with `--use-git-credentials`;
+  SKILL.md says to ask the user first.
+
+### Tests
+- 17 new hermetic regression tests (46 total).
+
+## v0.3.1 — npm lockfiles, private-repo opt-in, and toolchain fixes
+
+### New
+- **`--use-git-credentials`** (opt-in). For a repo URL, git clones with the user's own
+  configured credential helper (e.g. macOS Keychain), like a manual `git clone`. VibeScan never
+  reads, receives or stores the credential, and still never prompts. Without the flag, clones stay
+  anonymous; a failed clone now suggests the flag.
+- **npm lockfile support** in OSV: `package-lock.json` / `npm-shrinkwrap.json` v1–v3, with the
+  full transitive tree. Any `package.json` covered by a lockfile is resolved through it, not
+  skipped as a range.
+- **Batched OSV queries** (`/v1/querybatch`, 1000 per call) plus parallel detail fetches: about
+  1,300 packages resolve in seconds.
+- **Optional GitHub token** (`VIBESCAN_GITHUB_TOKEN` / `GITHUB_TOKEN`) raises the API limit for
+  `update.py`. It is sent only to `api.github.com` and never written to the lock or to reports.
+
+### Fixes
+- `update.py` / staleness check no longer fail when the GitHub API is rate-limited. They fall back
+  to the `releases/latest` redirect, the `expanded_assets` page, and `git ls-remote`.
+- Engines installed with `pip --user` (e.g. `~/Library/Python/3.x/bin` on macOS) are now on PATH,
+  so SAST no longer degrades silently.
+- `doctor.py` finds engines in `~/.vibescan/bin` even when it isn't on PATH.
+- The gitleaks version follows `vibescan.lock` instead of a hard-coded 8.28.0.
+- `tests/validate.py` leak check works on macOS (`pgrep -a` means something else there).
+
+### Packaging
+- Ships `vibescan.lock`: opengrep v2.1.0 (cosign-verified), gitleaks v8.30.1 (checksum),
+  opengrep-rules f1d2b562b414.
+
+## v0.3.0 (suggested) — Pinned toolchain, verified rules, and coverage-honest reporting
+
+> Suggested version bump: **minor** (new `update`/`doctor` commands and lockfile model are
+> additive and backward-compatible). Adjust the tag to match your existing versioning.
 
 This release makes VibeScan's verdicts trustworthy and reproducible. The through-line is that
 a scan now never claims **clean** for something it did not actually assess, and the engines and
@@ -17,7 +123,7 @@ rules it runs are pinned and cryptographically verifiable.
   DAST target produce `unknown` / `partial`, never a false `clean`.
 - **Hardened passive DAST.** Per-cookie assessment, an active Origin-reflection probe, and
   baseline-compared exposed-path checks that don't false-positive on SPA/404 shells.
-- **A genuinely hermetic test suite** (29 offline cases) that is the deterministic release gate.
+- **A genuinely hermetic test suite** (26 offline cases) that is the deterministic release gate.
 
 ### New features
 
@@ -98,7 +204,7 @@ rules it runs are pinned and cryptographically verifiable.
 
 ### Tests
 
-- `tests/e2e_test.py` — 29 hermetic cases (offline-enforced, per-case watchdog + cleanup,
+- `tests/e2e_test.py` — 26 hermetic cases (offline-enforced, per-case watchdog + cleanup,
   process-group kills so a stuck child can't stall the suite) plus opt-in `--live` cases. Covers
   the full scan-status matrix, lockfile integrity, rules commit/dirty/origin verification, engine
   substitution, and the DAST behaviors (cookie substring, CORS reflection, equal-length exposure,

@@ -52,6 +52,53 @@ def redact(text):
     return SECRET_RE.sub("[REDACTED]", text)[:2000]
 
 
+def as_line(v):
+    """Coerce a line number to a positive int or None. Manual/web findings are untrusted
+    input; a string here would otherwise flow raw into the HTML/markdown reports."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if v > 0 else None
+    if isinstance(v, str) and v.strip().isdigit():
+        n = int(v.strip())
+        return n if n > 0 else None
+    return None
+
+
+def md_text(v, limit=None):
+    """One-line, markup-inert text for report.md: no newlines (no injected headings or
+    list items), no raw HTML, no code-span breakouts."""
+    t = re.sub(r"[\r\n\t\x00-\x08\x0b\x0c\x0e-\x1f]+", " ", str(v if v is not None else ""))
+    t = t.replace("<", "&lt;").replace(">", "&gt;")
+    if limit:
+        t = t[:limit]
+    return t.strip()
+
+
+def md_code(v, limit=None):
+    """Inline code span content: one line, no backticks (code spans render literally,
+    so no HTML escaping is needed or wanted)."""
+    t = re.sub(r"[\r\n\t\x00-\x08\x0b\x0c\x0e-\x1f]+", " ", str(v if v is not None else ""))
+    if limit:
+        t = t[:limit]
+    return t.replace("`", "'").strip()
+
+
+class ManualError(Exception):
+    pass
+
+
+def safe_write(path, text):
+    """Write a report file without following a symlink at the final component (the
+    directory itself is checked by scan.py). Refuses rather than writing elsewhere."""
+    if os.path.islink(path):
+        os.unlink(path)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o644)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
 def rel(target, path):
     try:
         return os.path.relpath(path, target)
@@ -88,7 +135,10 @@ def from_gitleaks(target, data):
                 "lineStart": line,
                 "lineEnd": line,
                 "remediationText": "Remove the secret from source, rotate it, and load it from an environment variable or a secrets manager.",
-                "fingerprint": fingerprint("secret", f, title, norm(raw_match) or line),
+                # gitleaks runs with --redact, so the match alone no longer tells two secrets in one
+                # file apart: key on the line too when it is redacted.
+                "fingerprint": fingerprint("secret", f, title, norm(raw_match) or line,
+                                           *([line] if "REDACTED" in raw_match else [])),
                 "scanner": "gitleaks",
             }
         )
@@ -168,6 +218,7 @@ def from_osv(target, data):
                 "remediationText": f"Upgrade {v['package']} to a patched version. See https://osv.dev/vulnerability/{v.get('id','')}.",
                 "fingerprint": fingerprint("dep", v["package"], v["version"], v.get("id", "")),
                 "scanner": "osv",
+                **({"aliases": [str(a) for a in v["aliases"]][:10]} if v.get("aliases") else {}),
             }
         )
     return out
@@ -195,14 +246,30 @@ def from_manual(target):
     ends up in the same report as the engine output, not just in chat.
     """
     path = os.path.join(target, ".vibescan", "manual.json")
-    try:
-        data = json.load(open(path))
-    except Exception:
+    if not os.path.lexists(path):
         return []
+    if os.path.islink(path):
+        raise ManualError("manual.json is a symlink — refusing to read it")
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except json.JSONDecodeError as e:
+        raise ManualError(f"manual.json is not valid JSON (line {e.lineno}, column {e.colno}): {e.msg}")
+    except OSError as e:
+        raise ManualError(f"manual.json could not be read: {e.strerror}")
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict) and isinstance(data.get("findings", []), list):
+        items = data.get("findings", []) or []
+    else:
+        raise ManualError('manual.json must be {"findings": [ ... ]} (or a JSON list of findings)')
+    bad = [i for i, m in enumerate(items) if not isinstance(m, dict)]
+    if bad:
+        raise ManualError(f"manual.json findings[{bad[0]}] is not an object")
     out = []
     valid_cats = {"secret_exposure", "injection", "auth_issue", "dependency_risk",
                   "ai_specific", "config_issue", "data_exposure", "insecure_pattern"}
-    for m in data.get("findings", []) or []:
+    for m in items:
         sev = str(m.get("severity", "medium")).lower()
         if sev not in SEV_WEIGHT:
             sev = "medium"
@@ -217,14 +284,15 @@ def from_manual(target):
                 "category": cat,
                 "severity": sev,
                 "confidence": m.get("confidence", "high"),
-                "title": m.get("title", "Manual review finding"),
-                "evidenceExcerpt": redact(m.get("evidenceExcerpt", "")),
-                "filePath": m.get("filePath", ""),
-                "lineStart": m.get("lineStart"),
-                "lineEnd": m.get("lineEnd") or m.get("lineStart"),
-                "remediationText": m.get("remediationText", ""),
-                "fingerprint": fp,
+                "title": str(m.get("title") or "Manual review finding"),
+                "evidenceExcerpt": redact(str(m.get("evidenceExcerpt") or "")),
+                "filePath": str(m.get("filePath") or ""),
+                "lineStart": as_line(m.get("lineStart")),
+                "lineEnd": as_line(m.get("lineEnd")) or as_line(m.get("lineStart")),
+                "remediationText": str(m.get("remediationText") or ""),
+                "fingerprint": str(fp),
                 "scanner": "review",
+                "verified": m.get("verified") is True,
             }
         )
     return out
@@ -269,7 +337,19 @@ def main():
     findings += from_sarif(target, load(raw, "sast.sarif", {"runs": []}))
     findings += from_osv(target, osv_raw)
     findings += from_web(target, raw)
-    findings += from_manual(target)
+    try:
+        findings += from_manual(target)
+    except ManualError as e:
+        print(f"error: {e}. Fix or delete .vibescan/manual.json and re-run; "
+              "no new report was written.", file=sys.stderr)
+        sys.exit(3)
+
+    for f in findings:
+        f["lineStart"] = as_line(f.get("lineStart"))
+        f["lineEnd"] = as_line(f.get("lineEnd"))
+        for k in ("title", "filePath", "remediationText", "evidenceExcerpt", "category", "scanner"):
+            if not isinstance(f.get(k), str):
+                f[k] = "" if f.get(k) is None else str(f.get(k))
 
     # defensive: never let a bad severity crash scoring/sorting
     for f in findings:
@@ -335,9 +415,15 @@ def main():
             ],
         }
 
+    stats = load(raw, "target_stats.json", None)
+    empty_target = isinstance(stats, dict) and stats.get("files") == 0 and "dast" not in applicable
     if findings:
         overall = risk_band(by_sev)
         risk_score = score
+    elif empty_target:
+        # Nothing was scanned, so "clean" would be a claim about nothing.
+        overall = "unknown"
+        risk_score = None
     elif scan_status == "complete":
         overall = "clean"
         risk_score = 0
@@ -360,10 +446,18 @@ def main():
         summary["riskScoreQualifier"] = "floor: incomplete coverage — real risk may be higher"
 
     cov_notes = []
+    if empty_target:
+        cov_notes.append("The target contains no files to scan — no conclusion about code safety can be made.")
     osv_status = osv_raw.get("status")
     perr = osv_raw.get("manifestParseErrors") or []
     if perr:
         cov_notes.append("Dependency manifest could not be parsed: " + ", ".join(perr) + ".")
+    links = osv_raw.get("symlinkedManifests") or []
+    if links:
+        cov_notes.append("Symlinked dependency manifests were skipped (not read): " + ", ".join(links[:10]) + ".")
+    inc = osv_raw.get("includesNotFollowed") or []
+    if inc:
+        cov_notes.append("requirements includes (-r/-c) were not followed: " + ", ".join(inc[:10]) + ".")
     if osv_status == "unsupported":
         files = osv_raw.get("unsupportedManifestFiles") or []
         skipped = osv_raw.get("skippedSpecifications") or []
@@ -371,7 +465,8 @@ def main():
             cov_notes.append("Dependency manifests were found but none are supported: "
                              + ", ".join(files) + ".")
         if skipped:
-            shown = ", ".join(f"{s.get('package')} ({s.get('specification')})" for s in skipped[:6])
+            shown = ", ".join(f"{redact(str(s.get('package')))[:60]} ({redact(str(s.get('specification')))[:60]})"
+                              for s in skipped[:6])
             more = "" if len(skipped) <= 6 else f", +{len(skipped) - 6} more"
             cov_notes.append("Dependencies were declared but their versions could not be resolved: "
                              + shown + more + ".")
@@ -401,9 +496,12 @@ def main():
         summary["changesSinceLastScan"] = {k: diff[k] for k in ("new", "fixed", "persisting")}
 
     out_dir = os.path.join(target, ".vibescan")
+    if os.path.islink(out_dir):
+        print("error: .vibescan is a symlink — refusing to write.", file=sys.stderr)
+        sys.exit(1)
     os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "findings.json"), "w") as f:
-        json.dump({"summary": summary, "findings": findings}, f, indent=2)
+    safe_write(os.path.join(out_dir, "findings.json"),
+               json.dumps({"summary": summary, "findings": findings}, indent=2))
 
     # markdown report
     lines = ["# VibeScan report", ""]
@@ -424,7 +522,7 @@ def main():
     counts = ", ".join(f"{by_sev[s]} {s}" for s in SEV_ORDER if by_sev[s])
     lines.append(f"**Breakdown:** {counts or 'none'}")
     for note in summary.get("coverageNotes", []):
-        lines.append(f"**Coverage:** {note}")
+        lines.append(f"**Coverage:** {md_text(note, 600)}")
     tc = summary.get("toolchain")
     if tc and tc.get("lockfile") == "present":
         parts = []
@@ -456,7 +554,8 @@ def main():
             lines.append("")
             lines.append("_Fixed since last scan:_")
             for f in diff["fixedFindings"]:
-                lines.append(f"- ~~[{f['severity'].upper()}] {f['title']} ({f['filePath']})~~")
+                lines.append(f"- ~~[{str(f.get('severity') or '').upper()}] {md_text(f.get('title'), 200)} "
+                             f"({md_text(f.get('filePath'), 200)})~~")
     lines.append("")
     if not findings:
         if scan_status == "complete":
@@ -467,18 +566,18 @@ def main():
         loc = f["filePath"] + (f":{f['lineStart']}" if f["lineStart"] else "")
         tag = " 🆕" if f.get("status") == "new" else ""
         conf = "  · ⚠️ verify" if f.get("confidence") == "low" else ""
-        header = f"## {i}. [{f['severity'].upper()}] {f['title']}{tag}{conf}"
+        header = f"## {i}. [{f['severity'].upper()}] {md_text(f['title'], 200)}{tag}{conf}"
         lines.append(header)
-        lines.append(f"- **Category:** {f['category']}  ·  **Scanner:** {f['scanner']}  ·  **Location:** `{loc}`")
+        lines.append(f"- **Category:** {md_text(f['category'])}  ·  **Scanner:** {md_text(f['scanner'])}"
+                     f"  ·  **Location:** `{md_code(loc, 300)}`")
         if f.get("evidenceExcerpt"):
-            lines.append(f"- **Evidence:** `{f['evidenceExcerpt'][:160]}`")
+            lines.append(f"- **Evidence:** `{md_code(f['evidenceExcerpt'], 160)}`")
         if f.get("notes"):
-            lines.append(f"- **Note:** {f['notes']}")
-        lines.append(f"- **Fix:** {f['remediationText']}")
-        lines.append(f"- `fingerprint: {f['fingerprint']}`")
+            lines.append(f"- **Note:** {md_text(f['notes'], 400)}")
+        lines.append(f"- **Fix:** {md_text(f['remediationText'], 1000)}")
+        lines.append(f"- `fingerprint: {md_code(f['fingerprint'], 64)}`")
         lines.append("")
-    with open(os.path.join(out_dir, "report.md"), "w") as f:
-        f.write("\n".join(lines))
+    safe_write(os.path.join(out_dir, "report.md"), "\n".join(lines))
 
     print(f"normalized {len(findings)} finding(s), status {scan_status}, risk {overall} ({score_str})")
 

@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -85,26 +86,106 @@ def _get_json(url, timeout=10):
     if os.environ.get("VIBESCAN_OFFLINE"):
         return None
     try:
-        req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
-                                                    "User-Agent": "vibescan"})
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "vibescan"}
+        # Optional: a token lifts the anonymous 60/hour limit to 5000/hour. Read from the
+        # environment only, sent only to api.github.com, never logged or stored.
+        tok = os.environ.get("VIBESCAN_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        req = urllib.request.Request(url, headers=headers)
+        if tok and url.startswith("https://api.github.com/"):
+            # Unredirected: urllib drops it if the API answers with a redirect, so the
+            # token can never be forwarded to another host.
+            req.add_unredirected_header("Authorization", f"Bearer {tok}")
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())
     except Exception:
         return None
 
 
+# --- non-API fallbacks (github.com web + git protocol; not subject to the REST limit) ---
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _web_latest_tag(repo, timeout=10):
+    """Resolve the latest release tag from the github.com/<repo>/releases/latest redirect."""
+    if os.environ.get("VIBESCAN_OFFLINE"):
+        return None
+    import urllib.error
+    opener = urllib.request.build_opener(_NoRedirect)
+    req = urllib.request.Request(f"https://github.com/{repo}/releases/latest",
+                                 headers={"User-Agent": "vibescan"}, method="HEAD")
+    try:
+        opener.open(req, timeout=timeout)
+        return None
+    except urllib.error.HTTPError as e:
+        loc = e.headers.get("Location", "") if e.code in (301, 302, 303, 307, 308) else ""
+    except Exception:
+        return None
+    marker = "/releases/tag/"
+    if marker not in loc:
+        return None
+    return urllib.parse.unquote(loc.split(marker, 1)[1].split("?")[0].strip("/")) or None
+
+
+def _web_release(repo, timeout=20):
+    """Build an API-shaped release dict ({tag_name, assets:[{name, browser_download_url}]})
+    from the public release page. Only names/URLs are taken from the page — every downloaded
+    artifact is still checksum/cosign-verified by the caller exactly as with the API path."""
+    import re
+    tag = _web_latest_tag(repo)
+    if not tag:
+        return None
+    try:
+        url = f"https://github.com/{repo}/releases/expanded_assets/{urllib.parse.quote(tag)}"
+        req = urllib.request.Request(url, headers={"User-Agent": "vibescan"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            html = r.read().decode("utf-8", "replace")
+    except Exception:
+        return None
+    prefix = f"/{repo}/releases/download/{tag}/"
+    names, assets = set(), []
+    for href in re.findall(r'href="([^"]+)"', html):
+        href = urllib.parse.unquote(href)
+        if href.startswith(prefix):
+            name = href[len(prefix):]
+            if name and "/" not in name and name not in names:
+                names.add(name)
+                assets.append({"name": name,
+                               "browser_download_url": f"https://github.com{prefix}{urllib.parse.quote(name)}"})
+    return {"tag_name": tag, "assets": assets} if assets else None
+
+
+def github_release(repo):
+    """Full latest release (tag + assets): REST API first, then the github.com web fallback."""
+    data = _get_json(f"https://api.github.com/repos/{repo}/releases/latest")
+    if isinstance(data, dict) and data.get("tag_name"):
+        return data
+    return _web_release(repo)
+
+
 def github_latest_release(repo):
     data = _get_json(f"https://api.github.com/repos/{repo}/releases/latest")
     if isinstance(data, dict) and data.get("tag_name"):
         return data["tag_name"]
-    return None
+    return _web_latest_tag(repo)
 
 
 def github_latest_commit(repo, branch):
     data = _get_json(f"https://api.github.com/repos/{repo}/commits/{branch}")
     if isinstance(data, dict) and data.get("sha"):
         return data["sha"]
-    return None
+    if os.environ.get("VIBESCAN_OFFLINE"):
+        return None
+    try:   # git protocol: no REST rate limit
+        import subprocess
+        r = subprocess.run(["git", "ls-remote", f"https://github.com/{repo}", f"refs/heads/{branch}"],
+                           capture_output=True, text=True, timeout=20,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        sha = (r.stdout.split() or [""])[0]
+        return sha if len(sha) == 40 else None
+    except Exception:
+        return None
 
 
 # --- cached staleness check --------------------------------------------------

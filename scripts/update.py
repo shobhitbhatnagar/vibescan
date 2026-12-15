@@ -41,7 +41,7 @@ def _plat():
 
 
 def _release(repo):
-    return lockfile._get_json(f"https://api.github.com/repos/{repo}/releases/latest")
+    return lockfile.github_release(repo)
 
 
 def _pick_asset(assets, must_have, arch):
@@ -110,12 +110,10 @@ def update_opengrep(tmp):
     elif sig and cert and not lockfile.have_cosign():
         print("-- note: cosign not installed; opengrep installed UNVERIFIED "
               "(install cosign for signature verification)")
-    BIN.mkdir(parents=True, exist_ok=True)
-    dest = BIN / "opengrep"
-    os.replace(binpath, dest)
-    dest.chmod(0o755)
-    return {"version": tag, "sha256": lockfile.sha256_file(dest),
-            "source": asset["browser_download_url"], "verification": verification}
+    # Staged only: nothing is installed until every component has resolved and verified.
+    return {"version": tag, "sha256": lockfile.sha256_file(binpath),
+            "source": asset["browser_download_url"], "verification": verification,
+            "_staged": binpath}
 
 
 def update_gitleaks(tmp):
@@ -168,14 +166,38 @@ def update_gitleaks(tmp):
         if not member:
             _abort("gitleaks binary not found in archive")
             return None
-        BIN.mkdir(parents=True, exist_ok=True)
-        dest = BIN / "gitleaks"
+        staged = tmp / "gitleaks.bin"
         src = t.extractfile(member)
-        with src, open(dest, "wb") as out_f:
+        with src, open(staged, "wb") as out_f:
             shutil.copyfileobj(src, out_f)
-    dest.chmod(0o755)
-    return {"version": tag, "sha256": lockfile.sha256_file(dest),
-            "source": asset["browser_download_url"], "verification": verification}
+    return {"version": tag, "sha256": lockfile.sha256_file(staged),
+            "source": asset["browser_download_url"], "verification": verification,
+            "_staged": staged}
+
+
+VERIFY_RANK = {"unverified": 0, "checksum-only": 1, "signed-checksum": 2, "cosign-signature": 3}
+
+
+def _check_no_downgrade(new_specs):
+    """Strict mode refuses a verification downgrade versus the current lock (e.g. cosign
+    absent today, so opengrep would go from cosign-signature to unverified)."""
+    try:
+        cur = (lockfile.load_lock() or {}).get("engines") or {}
+    except Exception:
+        cur = {}
+    for name, spec in new_specs.items():
+        old = (cur.get(name) or {}).get("verification")
+        if old and VERIFY_RANK.get(spec["verification"], 0) < VERIFY_RANK.get(old, 0):
+            _abort(f"{name} verification would downgrade {old} -> {spec['verification']}")
+
+
+def _install(name, staged):
+    """Copy into BIN next to the target, then rename over it (atomic per file)."""
+    BIN.mkdir(parents=True, exist_ok=True)
+    tmp_dest = BIN / f".{name}.new"
+    shutil.copyfile(staged, tmp_dest)
+    tmp_dest.chmod(0o755)
+    os.replace(tmp_dest, BIN / name)
 
 
 def resolve_rules():
@@ -207,11 +229,20 @@ def main():
         og = update_opengrep(tmp)
         gl = update_gitleaks(tmp)
         rules = resolve_rules()
+        specs = {k: v for k, v in (("opengrep", og), ("gitleaks", gl)) if v}
+        if STRICT and len(specs) < 2:
+            _abort("not every engine resolved; nothing installed")
+        if STRICT and not rules.get("commit"):
+            _abort("rules commit could not be resolved; nothing installed")
+        _check_no_downgrade(specs)
+        # Everything resolved and verified: install all engines, then write the lock.
+        for name, spec in specs.items():
+            _install(name, spec.pop("_staged"))
 
     lock = {
         "schema": lockfile.SCHEMA,
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "engines": {k: v for k, v in (("opengrep", og), ("gitleaks", gl)) if v},
+        "engines": specs,
         "rules": rules,
     }
     lockfile.save_lock(lock, args.out)

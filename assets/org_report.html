@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta name="referrer" content="no-referrer">
+<title>__TITLE__</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1116;--panel:#161b22;--line:#21262d;--fg:#f7f8f9;--mute:#8b949e;--dim:#484f58;--acc:#39c5cf;
+--critical:#f85149;--high:#f0883e;--medium:#d29922;--low:#58a6ff;--info:#8b949e;--clean:#3fb950;--unknown:#6e7681;
+--real:#f85149;--likely-real:#f0883e;--unclear:#d29922;--test:#58a6ff;--placeholder:#6e7681;--false-positive:#484f58}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.mono,code{font-family:ui-monospace,"SF Mono",Menlo,monospace}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+header{padding:22px 28px 0;max-width:1320px;margin:0 auto}
+.brand{color:var(--mute);font-size:12px;letter-spacing:.08em;text-transform:uppercase}.brand b{color:var(--acc)}
+h1{font-size:22px;margin:6px 0 2px}.sub{color:var(--mute);font-size:13px}
+.class{display:inline-block;margin-top:8px;font-size:12px;color:#e3b341;border:1px solid #d29922;border-radius:6px;padding:2px 8px;background:rgba(210,153,34,.1)}
+nav{position:sticky;top:0;z-index:5;background:rgba(14,17,22,.95);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+nav .in{max-width:1320px;margin:0 auto;padding:0 20px;display:flex;gap:2px;overflow-x:auto}
+nav button{background:none;border:0;color:var(--mute);padding:12px 14px;font:inherit;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+nav button.on{color:var(--fg);border-bottom-color:var(--acc)}nav button .n{font-size:11px;color:var(--dim);margin-left:4px}
+main{max-width:1320px;margin:0 auto;padding:20px 28px 60px}
+section{display:none}section.on{display:block}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:26px 0 10px}
+.grid{display:grid;gap:10px}.kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.two{grid-template-columns:1fr 1fr}@media(max-width:900px){.two{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi{cursor:pointer}.kpi:hover{border-color:#30363d}.kpi .v{font:800 26px ui-monospace,Menlo,monospace}.kpi .l{color:var(--mute);font-size:12px}
+.kpi .h{font-size:11.5px;color:var(--dim);margin-top:2px}
+.stack{display:flex;height:26px;border-radius:6px;overflow:hidden;margin:6px 0 10px}
+.stack div{cursor:pointer;min-width:2px}.stack div:hover{filter:brightness(1.25)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mute)}.legend span{cursor:pointer}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}
+.bar{display:grid;grid-template-columns:150px 1fr 70px;gap:8px;align-items:center;font-size:12.5px;margin:4px 0}
+.bar .t{height:10px;background:var(--line);border-radius:5px;overflow:hidden}.bar .t i{display:block;height:100%}
+.bar .k{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar .c{text-align:right;font-family:ui-monospace,Menlo,monospace}
+.caveat{background:rgba(210,153,34,.08);border:1px solid #6b5212;color:#e3b341;border-radius:8px;padding:10px 14px;font-size:13px}
+.caveat ul{margin:4px 0 0;padding-left:18px}
+.prose{color:#c9d1d9;white-space:pre-wrap}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px}
+input[type=search],select{background:var(--panel);border:1px solid #30363d;color:var(--fg);border-radius:6px;padding:6px 9px;font:inherit;font-size:13px}
+input[type=search]{min-width:240px}
+label.ck{font-size:13px;color:var(--mute);display:flex;gap:5px;align-items:center;cursor:pointer}
+.chipset{display:flex;gap:4px;flex-wrap:wrap}
+.chipbtn{border:1px solid var(--c,#30363d);color:var(--c,var(--mute));background:transparent;border-radius:14px;padding:2px 10px;font:12px ui-monospace,Menlo,monospace;cursor:pointer;opacity:.45}
+.chipbtn.on{opacity:1;background:color-mix(in srgb,var(--c,#30363d) 16%,transparent)}
+.btn{background:#21262d;border:1px solid #30363d;color:var(--fg);border-radius:6px;padding:6px 10px;font:inherit;font-size:12.5px;cursor:pointer}.btn:hover{background:#30363d}
+.count{color:var(--mute);font-size:12.5px;margin-left:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--mute);font-weight:600;font-size:12px;padding:8px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none;white-space:nowrap;position:sticky;top:45px;background:var(--bg)}
+th.sorted::after{content:" ▾"}th.sorted.asc::after{content:" ▴"}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}tr.row:hover td{background:#11161d}
+td.num{font-family:ui-monospace,Menlo,monospace;text-align:right}
+.sev{display:inline-block;font:800 10.5px ui-monospace,Menlo,monospace;color:#0e1116;padding:2px 6px;border-radius:4px;background:var(--c);text-transform:uppercase}
+.tag{display:inline-block;font:11px ui-monospace,Menlo,monospace;padding:1px 7px;border-radius:10px;border:1px solid var(--c,#30363d);color:var(--c,var(--mute));margin-right:4px}
+.zero{color:var(--dim)}
+.f{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--c);border-radius:8px;padding:11px 14px;margin-bottom:8px}
+.f .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;cursor:pointer}.f .hd b{font-weight:650}
+.f .meta{display:flex;gap:12px;flex-wrap:wrap;color:var(--mute);font:12px ui-monospace,Menlo,monospace;margin-top:4px}
+.f .body{display:none;margin-top:8px}.f.open .body{display:block}
+.ev{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:12px ui-monospace,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+.note{color:#e3b341;font-size:12.5px;margin:6px 0}.fix{font-size:13px;margin-top:6px}.fix::before{content:"FIX  ";color:var(--clean);font:800 10px ui-monospace,Menlo,monospace;letter-spacing:.1em}
+.fp{color:var(--dim);font:11px ui-monospace,Menlo,monospace;margin-top:6px}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin:14px 0;color:var(--mute);font-size:12.5px}
+.action{border-left:3px solid var(--c)}.action .pr{font:800 11px ui-monospace,Menlo,monospace;color:var(--c)}.action h3{margin:2px 0 6px;font-size:15px}
+.repochip{cursor:pointer}
+#drawer{position:fixed;inset:0;display:none;z-index:20}#drawer.on{display:block}
+#drawer .bg{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+#drawer .pn{position:absolute;right:0;top:0;bottom:0;width:min(760px,96vw);background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;padding:20px 24px}
+#drawer .x{position:sticky;top:0;float:right}
+.empty{color:var(--mute);padding:20px;text-align:center}
+.small{font-size:12px;color:var(--mute)}
+footer{color:var(--dim);font:12px ui-monospace,Menlo,monospace;text-align:center;margin-top:40px}
+@media print{nav,.controls,.pager,.btn{display:none!important}section{display:block!important}#drawer{display:none!important}}
+</style></head>
+<body>
+<header>
+  <div class="brand"><b>VibeScan</b> · organisation report</div>
+  <h1 id="title"></h1>
+  <div class="sub" id="sub"></div>
+  <div class="class" id="class"></div>
+</header>
+<nav><div class="in" id="tabs"></div></nav>
+<main>
+  <section id="t-overview"></section>
+  <section id="t-actions"></section>
+  <section id="t-repos"></section>
+  <section id="t-findings"></section>
+  <section id="t-secrets"></section>
+  <section id="t-hotspots"></section>
+  <section id="t-coverage"></section>
+  <footer id="foot"></footer>
+</main>
+<div id="drawer"><div class="bg"></div><div class="pn"></div></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+D.repos.forEach((r, i) => { r._i = i; });
+const SEVS = ["critical","high","medium","low","info"], BANDS = ["critical","high","medium","low","clean","unknown"];
+const VERD = ["real","likely-real","unclear","test","placeholder","false-positive"];
+const col = k => `var(--${k})`;
+const fmt = n => (n == null ? "—" : Number(n).toLocaleString());
+const $ = id => document.getElementById(id);
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "style") e.style.cssText = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "href") { const h = safeHref(v); if (h) e.setAttribute("href", h); }
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+function safeHref(u) {
+  u = String(u || "");
+  if (/^https:\/\/[^\s]+$/.test(u)) return u;
+  if (u.startsWith("/")) return "file://" + encodeURI(u);
+  return null;
+}
+const ext = (href, text) => safeHref(href) ? el("a", {href, target: "_blank", rel: "noopener noreferrer"}, text) : el("span", {}, text);
+const sev = s => el("span", {class: "sev", style: `--c:${col(s)};background:${col(s)}`}, s);
+const tag = (t, c) => el("span", {class: "tag", style: c ? `--c:${c}` : null}, t);
+const num = (n, hot) => el("td", {class: "num" + (n ? "" : " zero"), style: n && hot ? `color:${hot}` : null}, fmt(n));
+const repoChip = n => el("span", {class: "tag repochip", style: "--c:var(--acc)", onclick: e => { e.stopPropagation(); openRepo(n); }}, n);
+const loc = (f) => (f.file || "") + (f.line ? ":" + f.line : "");
+
+function csv(name, cols, rows) {
+  const cell = v => { let s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  const text = [cols.map(c => cell(c[0])).join(",")].concat(rows.map(r => cols.map(c => cell(c[1](r))).join(","))).join("\n");
+  const a = el("a", {download: name}); a.href = URL.createObjectURL(new Blob([text], {type: "text/csv"})); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function pager(state, total, size, rerender) {
+  const pages = Math.max(1, Math.ceil(total / size)); state.page = Math.min(state.page, pages - 1);
+  return el("div", {class: "pager"},
+    el("button", {class: "btn", disabled: state.page === 0 || null, onclick: () => { state.page--; rerender(); }}, "‹ Prev"),
+    `Page ${state.page + 1} of ${pages}`,
+    el("button", {class: "btn", disabled: state.page >= pages - 1 || null, onclick: () => { state.page++; rerender(); }}, "Next ›"));
+}
+function chipToggle(values, on, colorOf, changed) {
+  return el("div", {class: "chipset"}, values.map(v => {
+    const b = el("button", {class: "chipbtn" + (on.has(v) ? " on" : ""), style: `--c:${colorOf(v)}`,
+      onclick: () => { on.has(v) ? on.delete(v) : on.add(v); b.classList.toggle("on"); changed(); }}, v);
+    return b;
+  }));
+}
+function sortable(cols, state, rerender) {
+  return el("tr", {}, cols.map((c, i) => el("th", {class: (state.sort === i ? "sorted" + (state.asc ? " asc" : "") : ""),
+    onclick: () => { state.asc = state.sort === i ? !state.asc : !!c.asc; state.sort = i; rerender(); }}, c.h)));
+}
+function sortRows(rows, cols, state) {
+  const c = cols[state.sort]; if (!c) return rows;
+  const k = c.k, dir = state.asc ? 1 : -1;
+  return rows.slice().sort((a, b) => { const x = k(a), y = k(b); return (x > y ? 1 : x < y ? -1 : 0) * dir; });
+}
+const match = (q, ...fields) => !q || fields.some(f => String(f || "").toLowerCase().includes(q));
+
+/* ------------------------------------------------------------------ header + tabs */
+const S = D.summary, live = D.secrets.filter(g => g.verdict === "real" || g.verdict === "likely-real");
+const reviewHi = D.findings.filter(f => f.scanner === "review" && (f.severity === "critical" || f.severity === "high"));
+$("title").textContent = D.title;
+$("sub").textContent = `Generated ${D.generatedAt} · ${fmt(S.repos)} repos` + (S.archived ? ` (${S.archived} archived)` : "") +
+  ` · ${fmt(S.reviewedRepos)} with manual review`;
+$("class").textContent = D.classification;
+$("foot").textContent = `VibeScan org report · ${D.schema} · ${D.generatedAt}`;
+const TABS = [["overview", "Overview"], ["actions", "Priority actions", (D.notes.priorityActions || []).length + live.length + reviewHi.length],
+  ["repos", "Repos", D.repos.length], ["findings", "Findings", D.findings.length], ["secrets", "Secrets", D.secrets.length],
+  ["hotspots", "Recurring issues", D.hotspots.length], ["coverage", "Coverage & method"]];
+const rendered = {};
+function show(t) {
+  if (!TABS.some(x => x[0] === t)) t = "overview";
+  for (const [k] of TABS) { $("t-" + k).classList.toggle("on", k === t); $("b-" + k).classList.toggle("on", k === t); }
+  if (!rendered[t]) { rendered[t] = true; R[t](); }
+  if (location.hash.slice(1) !== t) history.replaceState(null, "", "#" + t);
+}
+$("tabs").append(...TABS.map(([k, l, n]) => el("button", {id: "b-" + k, onclick: () => show(k)}, l, n != null ? el("span", {class: "n"}, fmt(n)) : null)));
+const R = {};
+
+/* ------------------------------------------------------------------ overview */
+R.overview = () => {
+  const s = $("t-overview");
+  const bands = S.riskBands, totalRepos = BANDS.reduce((a, b) => a + (bands[b] || 0), 0) || 1;
+  const kp = (v, l, h, go) => el("div", {class: "card kpi", onclick: go}, el("div", {class: "v"}, v), el("div", {class: "l"}, l), h ? el("div", {class: "h"}, h) : null);
+  s.append(el("div", {class: "grid kpis"},
+    kp(fmt(S.repos), "repos scanned", S.failed.length ? `${S.failed.length} failed` : "none failed", () => show("repos")),
+    kp(fmt(bands.critical), "critical-band repos", `${fmt(bands.high)} high`, () => repoFilter({band: "critical"})),
+    kp(fmt(live.length), "secrets to rotate", `${fmt(S.secrets.distinct)} distinct · ${fmt(S.secrets.hits)} hits`, () => secretFilter(["real", "likely-real"])),
+    kp(fmt(reviewHi.length), "manual crit/high", `${fmt(S.reviewedRepos)} repos reviewed`, () => findingFilter({scanner: "review"})),
+    kp(fmt(bands.unknown), "unknown (not clean)", `${fmt(S.scanStatus.partial || 0)} partial scans`, () => repoFilter({band: "unknown"})),
+    kp(fmt(S.bySeverity.critical), "raw critical findings", `${fmt(S.bySeverity.high)} high`, () => show("findings"))));
+  if (D.summaryText) s.append(el("h2", {}, "Summary"), el("div", {class: "card prose"}, D.summaryText));
+  s.append(el("h2", {}, "Risk bands"), el("div", {class: "card"},
+    el("div", {class: "stack"}, BANDS.filter(b => bands[b]).map(b => el("div", {title: `${b}: ${bands[b]}`,
+      style: `flex:${bands[b]};background:${col(b)}`, onclick: () => repoFilter({band: b})}))),
+    el("div", {class: "legend"}, BANDS.map(b => el("span", {onclick: () => repoFilter({band: b})},
+      el("i", {class: "dot", style: `background:${col(b)}`}), `${b} ${fmt(bands[b] || 0)} (${Math.round(100 * (bands[b] || 0) / totalRepos)}%)`)))));
+  const bars = (obj, color) => { const max = Math.max(1, ...Object.values(obj)); return Object.entries(obj).map(([k, v]) =>
+    el("div", {class: "bar"}, el("span", {class: "k", title: k}, k), el("span", {class: "t"}, el("i", {style: `width:${100 * v / max}%;background:${color(k)}`})), el("span", {class: "c"}, fmt(v)))); };
+  const sv = {}; VERD.forEach(v => { if (S.secrets.byVerdict[v]) sv[v] = S.secrets.byVerdict[v]; });
+  s.append(el("div", {class: "grid two"},
+    el("div", {}, el("h2", {}, "Findings by severity (all engines)"), el("div", {class: "card"}, bars(Object.fromEntries(SEVS.map(k => [k, S.bySeverity[k] || 0])), col))),
+    el("div", {}, el("h2", {}, "Findings by category"), el("div", {class: "card"}, bars(Object.fromEntries(Object.entries(S.byCategory).slice(0, 8)), () => "var(--acc)"))),
+    el("div", {}, el("h2", {}, "Distinct secrets by verdict"), el("div", {class: "card"}, bars(sv, col),
+      el("div", {class: "small", style: "margin-top:8px"}, `${S.secrets.analystTriaged} triaged by an analyst; the rest are heuristic. "likely-real" is not confirmed. ${S.secrets.reposFalsePositiveOnly} repos have false-positive secret hits only.`))),
+    el("div", {}, el("h2", {}, "Highest-risk repos"), el("div", {class: "card", style: "padding:4px 8px"}, el("table", {},
+      el("tr", {}, el("th", {}, "Repo"), el("th", {}, "Risk"), el("th", {}, "Secrets"), el("th", {}, "Manual C/H")),
+      D.repos.slice(0, 10).map(r => el("tr", {class: "row", onclick: () => openRepo(r.name)}, el("td", {}, r.name),
+        el("td", {}, sev(r.risk)), num(r.likelyRealSecrets, col("critical")), num(r.manual.critical + r.manual.high, col("high")))))))));
+  s.append(el("h2", {}, "Coverage — read before quoting numbers"), el("div", {class: "caveat"}, el("ul", {}, D.coverage.map(c => el("li", {}, c)))));
+};
+
+/* ------------------------------------------------------------------ priority actions */
+R.actions = () => {
+  const s = $("t-actions"), pa = D.notes.priorityActions || [];
+  const pc = p => /0/.test(p) ? col("critical") : /1/.test(p) ? col("high") : col("medium");
+  if (pa.length) s.append(el("h2", {}, "Analyst priority actions"), el("div", {class: "grid", style: "gap:8px"},
+    pa.map(p => el("div", {class: "card action", style: `--c:${pc(p.priority || "")}`}, el("div", {class: "pr"}, p.priority || ""),
+      el("h3", {}, p.title || ""), p.detail ? el("div", {class: "prose"}, p.detail) : null,
+      (p.repos || []).length ? el("div", {style: "margin-top:8px"}, p.repos.map(repoChip)) : null,
+      (p.locations || []).length ? el("div", {class: "small mono", style: "margin-top:6px"}, p.locations.join(" · ")) : null))));
+  else s.append(el("div", {class: "caveat"}, "No analyst priority actions yet. Add them to org_notes.json → priorityActions and rebuild. The tables below are generated from the data."));
+  s.append(el("h2", {}, `Secrets to rotate or contain (${live.length})`));
+  s.append(live.length ? secretTable(live.slice(0, 60)) : el("div", {class: "empty"}, "No real or likely-real secrets."));
+  if (live.length > 60) s.append(el("div", {class: "small"}, el("a", {href: "#secrets", onclick: e => { e.preventDefault(); secretFilter(["real", "likely-real"]); }}, `All ${live.length} in the Secrets tab →`)));
+  s.append(el("h2", {}, `Logic flaws from manual review — critical and high (${reviewHi.length})`));
+  s.append(reviewHi.length ? el("div", {}, reviewHi.map(findingCard)) : el("div", {class: "empty"}, "No manual-review findings. Review the top repos and add .vibescan/manual.json findings."));
+};
+
+/* ------------------------------------------------------------------ repos */
+const RS = {q: "", band: "", status: "", arch: "", reviewed: false, secrets: false, sort: 0, asc: false, page: 0};
+const RCOLS = [
+  {h: "Rank", k: r => -r._i}, {h: "Repo", k: r => r.name.toLowerCase(), asc: true},
+  {h: "Risk", k: r => -BANDS.indexOf(r.risk)}, {h: "Score", k: r => r.score ?? -1},
+  {h: "Secrets to rotate", k: r => r.likelyRealSecrets}, {h: "Manual C/H", k: r => r.manual.critical + r.manual.high},
+  {h: "Critical", k: r => r.critHigh}, {h: "Injection (high)", k: r => r.injHigh}, {h: "Dep critical", k: r => r.depCritical},
+  {h: "Total", k: r => r.total}, {h: "Status", k: r => r.status || ""}];
+function repoFilter(f) { Object.assign(RS, {q: "", band: "", status: "", arch: "", reviewed: false, secrets: false, page: 0}, f); rendered.repos = false; $("t-repos").replaceChildren(); show("repos"); }
+R.repos = () => {
+  const s = $("t-repos"); const body = el("div");
+  const q = el("input", {type: "search", placeholder: "Search repos…", value: RS.q, oninput: e => { RS.q = e.target.value.toLowerCase(); RS.page = 0; draw(); }});
+  const sel = (key, opts, label) => { const e = el("select", {onchange: ev => { RS[key] = ev.target.value; RS.page = 0; draw(); }}, el("option", {value: ""}, label), opts.map(o => el("option", {value: o, selected: RS[key] === o || null}, o))); return e; };
+  const ck = (key, label) => el("label", {class: "ck"}, el("input", {type: "checkbox", checked: RS[key] || null, onchange: e => { RS[key] = e.target.checked; RS.page = 0; draw(); }}), label);
+  const cnt = el("span", {class: "count"});
+  s.append(el("div", {class: "controls"}, q, sel("band", BANDS, "All risk bands"), sel("status", ["complete", "partial", "failed"], "Any status"),
+    sel("arch", ["active", "archived"], "Active + archived"), ck("reviewed", "Manually reviewed"), ck("secrets", "Has secrets to rotate"), cnt,
+    el("button", {class: "btn", onclick: () => csv("repos.csv", [["repo", r => r.name], ["url", r => r.url], ["risk", r => r.risk], ["score", r => r.score], ["status", r => r.status],
+      ["secrets_to_rotate", r => r.likelyRealSecrets], ["manual_crit_high", r => r.manual.critical + r.manual.high], ["critical", r => r.critHigh],
+      ["injection_high", r => r.injHigh], ["dep_critical", r => r.depCritical], ["total", r => r.total], ["archived", r => r.archived]], rows())}, "Export CSV")), body);
+  const rows = () => D.repos.filter(r => match(RS.q, r.name) && (!RS.band || r.risk === RS.band) && (!RS.status || r.status === RS.status) &&
+    (!RS.arch || (RS.arch === "archived") === !!r.archived) && (!RS.reviewed || r.reviewed) && (!RS.secrets || r.likelyRealSecrets));
+  function draw() {
+    const all = sortRows(rows(), RCOLS, RS); cnt.textContent = `${fmt(all.length)} repos`;
+    const page = all.slice(RS.page * 100, RS.page * 100 + 100);
+    body.replaceChildren(all.length ? el("table", {}, sortable(RCOLS, RS, draw), page.map(r => el("tr", {class: "row", onclick: () => openRepo(r.name)},
+      el("td", {class: "num"}, r._i + 1), el("td", {}, r.name, r.archived ? tag("archived") : null, r.reviewed ? tag("reviewed", "var(--acc)") : null),
+      el("td", {}, sev(r.risk)), el("td", {class: "num"}, r.score ?? "—"), num(r.likelyRealSecrets, col("critical")), num(r.manual.critical + r.manual.high, col("high")),
+      num(r.critHigh), num(r.injHigh), num(r.depCritical), num(r.total), el("td", {class: "small"}, r.status || "")))) : el("div", {class: "empty"}, "No repos match."),
+      pager(RS, all.length, 100, draw));
+  }
+  draw();
+};
+
+/* ------------------------------------------------------------------ findings */
+const FS = {q: "", repo: "", sev: new Set(["critical", "high"]), cat: "", scanner: "", conf: "", verified: false, page: 0};
+const cats = [...new Set(D.findings.map(f => f.category))].sort(), scanners = [...new Set(D.findings.map(f => f.scanner))].sort();
+function findingFilter(f) { Object.assign(FS, {q: "", repo: "", cat: "", scanner: "", conf: "", verified: false, page: 0, sev: new Set(SEVS)}, f); rendered.findings = false; $("t-findings").replaceChildren(); show("findings"); }
+function findingCard(f) {
+  const c = el("div", {class: "f", style: `--c:${col(f.severity)}`});
+  c.append(el("div", {class: "hd", onclick: () => c.classList.toggle("open")}, sev(f.severity), el("b", {}, f.title || ""), repoChip(f.repo),
+    f.verified ? tag("verified ✔", "var(--clean)") : null, f.confidence === "low" ? tag("low confidence", "var(--medium)") : null),
+    el("div", {class: "meta"}, f.url ? ext(f.url, loc(f)) : el("span", {style: "color:var(--acc)"}, loc(f)), el("span", {}, f.category), el("span", {}, f.scanner)),
+    el("div", {class: "body"}, f.evidence ? el("div", {class: "ev"}, f.evidence) : null, f.notes ? el("div", {class: "note"}, f.notes) : null,
+      f.fix ? el("div", {class: "fix"}, f.fix) : null, f.fp ? el("div", {class: "fp"}, "fingerprint " + f.fp) : null));
+  return c;
+}
+R.findings = () => {
+  const s = $("t-findings"), body = el("div"), cnt = el("span", {class: "count"});
+  const sel = (key, opts, label) => el("select", {onchange: e => { FS[key] = e.target.value; FS.page = 0; draw(); }}, el("option", {value: ""}, label), opts.map(o => el("option", {value: o, selected: FS[key] === o || null}, o)));
+  s.append(el("div", {class: "caveat", style: "margin-bottom:12px"}, `Holds ${fmt(S.findingsInExplorer)} of ${fmt(S.criticalHighTotal)} critical/high findings: every manual-review finding, then engine critical/high by repo risk. Medium/low findings and the rest live in each repo's own report.`),
+    el("div", {class: "controls"}, el("input", {type: "search", placeholder: "Search title, file, evidence…", value: FS.q, oninput: e => { FS.q = e.target.value.toLowerCase(); FS.page = 0; draw(); }}),
+      el("input", {type: "search", placeholder: "Repo…", value: FS.repo, style: "min-width:150px", oninput: e => { FS.repo = e.target.value.toLowerCase(); FS.page = 0; draw(); }}),
+      chipToggle(SEVS, FS.sev, col, () => { FS.page = 0; draw(); }), sel("cat", cats, "All categories"), sel("scanner", scanners, "All scanners"),
+      sel("conf", ["high", "low"], "Any confidence"),
+      el("label", {class: "ck"}, el("input", {type: "checkbox", checked: FS.verified || null, onchange: e => { FS.verified = e.target.checked; FS.page = 0; draw(); }}), "Verified only"), cnt,
+      el("button", {class: "btn", onclick: () => csv("findings.csv", [["severity", f => f.severity], ["repo", f => f.repo], ["title", f => f.title], ["category", f => f.category],
+        ["scanner", f => f.scanner], ["file", f => f.file], ["line", f => f.line], ["confidence", f => f.confidence], ["verified", f => f.verified], ["url", f => f.url], ["fix", f => f.fix]], rows())}, "Export CSV")), body);
+  const rows = () => D.findings.filter(f => FS.sev.has(f.severity) && (!FS.cat || f.category === FS.cat) && (!FS.scanner || f.scanner === FS.scanner) &&
+    (!FS.conf || f.confidence === FS.conf) && (!FS.verified || f.verified) && match(FS.repo, f.repo) && match(FS.q, f.title, f.file, f.evidence, f.notes));
+  function draw() {
+    const all = rows(); cnt.textContent = `${fmt(all.length)} findings`;
+    body.replaceChildren(...(all.length ? all.slice(FS.page * 50, FS.page * 50 + 50).map(findingCard) : [el("div", {class: "empty"}, "No findings match.")]), pager(FS, all.length, 50, draw));
+  }
+  draw();
+};
+
+/* ------------------------------------------------------------------ secrets */
+const SS = {q: "", v: new Set(["real", "likely-real", "unclear"]), prod: false, page: 0, sort: 0, asc: true};
+function secretFilter(v) { SS.v = new Set(v); SS.q = ""; SS.page = 0; rendered.secrets = false; $("t-secrets").replaceChildren(); show("secrets"); }
+const SCOLS = [{h: "Verdict", k: g => VERD.indexOf(g.verdict), asc: true}, {h: "Secret", k: g => g.masked}, {h: "Rule", k: g => g.rule, asc: true},
+  {h: "Occurrences", k: g => g.occurrences}, {h: "Repos", k: g => g.repos.length}, {h: "Prod path", k: g => g.prodPath ? 1 : 0}, {h: "Source", k: g => g.verdictSource}];
+function secretTable(list, state, rerender) {
+  const st = state || {sort: -1};
+  const t = el("table", {}, state ? sortable(SCOLS, st, rerender) : el("tr", {}, SCOLS.map(c => el("th", {style: "cursor:default"}, c.h))));
+  for (const g of list) {
+    const det = el("tr", {style: "display:none"}, el("td", {colspan: 7}, el("div", {class: "note"}, g.reason),
+      el("div", {style: "margin:4px 0"}, g.repos.slice(0, 30).map(repoChip), g.repos.length > 30 ? ` +${g.repos.length - 30} more` : ""),
+      el("div", {class: "small mono"}, g.locations.map(l => el("div", {}, l.repo + " · ", l.url ? ext(l.url, loc(l)) : loc(l)))),
+      g.occurrences > g.locations.length ? el("div", {class: "small"}, `${g.occurrences - g.locations.length} more occurrences not listed`) : null,
+      el("div", {class: "fp"}, `id ${g.id} — use this id in secrets_triage.json`)));
+    t.append(el("tr", {class: "row", onclick: () => { det.style.display = det.style.display ? "" : "none"; }},
+      el("td", {}, tag(g.verdict, col(g.verdict))), el("td", {class: "mono"}, g.masked, el("span", {class: "small"}, " " + g.id.slice(0, 8))),
+      el("td", {}, g.rule), num(g.occurrences), num(g.repos.length), el("td", {}, g.prodPath ? tag("prod", col("critical")) : ""), el("td", {class: "small"}, g.verdictSource)), det);
+  }
+  return t;
+}
+R.secrets = () => {
+  const s = $("t-secrets"), body = el("div"), cnt = el("span", {class: "count"});
+  s.append(el("div", {class: "caveat", style: "margin-bottom:12px"}, `${fmt(S.secrets.hits)} hits deduplicated by value into ${fmt(S.secrets.distinct)} secrets. Values are never shown — only a masked prefix and a hash id. Heuristic verdicts: "likely-real" means a provider-specific format outside tests, not a confirmed live key.`),
+    el("div", {class: "controls"}, el("input", {type: "search", placeholder: "Search rule, repo, file…", value: SS.q, oninput: e => { SS.q = e.target.value.toLowerCase(); SS.page = 0; draw(); }}),
+      chipToggle(VERD, SS.v, col, () => { SS.page = 0; draw(); }),
+      el("label", {class: "ck"}, el("input", {type: "checkbox", onchange: e => { SS.prod = e.target.checked; SS.page = 0; draw(); }}), "Prod paths only"), cnt,
+      el("button", {class: "btn", onclick: () => csv("secrets.csv", [["id", g => g.id], ["verdict", g => g.verdict], ["source", g => g.verdictSource], ["masked", g => g.masked], ["rule", g => g.rule],
+        ["occurrences", g => g.occurrences], ["repos", g => g.repos.join(" ")], ["prod_path", g => g.prodPath], ["example", g => g.locations[0] ? g.locations[0].repo + "/" + loc(g.locations[0]) : ""], ["reason", g => g.reason]], rows())}, "Export CSV")), body);
+  const rows = () => D.secrets.filter(g => SS.v.has(g.verdict) && (!SS.prod || g.prodPath) && match(SS.q, g.rule, g.repos.join(" "), g.locations.map(l => l.file).join(" "), g.id));
+  function draw() {
+    const all = sortRows(rows(), SCOLS, SS); cnt.textContent = `${fmt(all.length)} secrets`;
+    body.replaceChildren(all.length ? secretTable(all.slice(SS.page * 100, SS.page * 100 + 100), SS, draw) : el("div", {class: "empty"}, "No secrets match."), pager(SS, all.length, 100, draw));
+  }
+  draw();
+};
+
+/* ------------------------------------------------------------------ hotspots */
+const HS = {q: "", sev: new Set(SEVS), page: 0, sort: 3, asc: false};
+const HCOLS = [{h: "Severity", k: h => -SEVS.indexOf(h.severity)}, {h: "Category", k: h => h.category, asc: true}, {h: "Issue", k: h => h.title.toLowerCase(), asc: true},
+  {h: "Repos", k: h => h.repoCount}, {h: "Findings", k: h => h.findings}, {h: "Scanner", k: h => h.scanner}];
+R.hotspots = () => {
+  const s = $("t-hotspots"), body = el("div"), cnt = el("span", {class: "count"});
+  s.append(el("div", {class: "small", style: "margin-bottom:10px"}, "The same issue across many repos usually has one root cause — a shared template, base image, library or copied config. Fix it once at the source."),
+    el("div", {class: "controls"}, el("input", {type: "search", placeholder: "Search issues…", oninput: e => { HS.q = e.target.value.toLowerCase(); HS.page = 0; draw(); }}),
+      chipToggle(SEVS, HS.sev, col, () => { HS.page = 0; draw(); }), cnt,
+      el("button", {class: "btn", onclick: () => csv("hotspots.csv", [["severity", h => h.severity], ["category", h => h.category], ["title", h => h.title], ["repos", h => h.repoCount], ["findings", h => h.findings], ["repo_list", h => h.repos.join(" ")]], rows())}, "Export CSV")), body);
+  const rows = () => D.hotspots.filter(h => HS.sev.has(h.severity) && match(HS.q, h.title, h.category));
+  function draw() {
+    const all = sortRows(rows(), HCOLS, HS); cnt.textContent = `${fmt(all.length)} issues`;
+    const t = el("table", {}, sortable(HCOLS, HS, draw));
+    for (const h of all.slice(HS.page * 100, HS.page * 100 + 100)) {
+      const det = el("tr", {style: "display:none"}, el("td", {colspan: 6}, h.repos.map(repoChip), h.repoCount > h.repos.length ? ` +${h.repoCount - h.repos.length} more` : ""));
+      t.append(el("tr", {class: "row", onclick: () => { det.style.display = det.style.display ? "" : "none"; }}, el("td", {}, sev(h.severity)), el("td", {class: "small"}, h.category),
+        el("td", {}, h.title), num(h.repoCount), num(h.findings), el("td", {class: "small"}, h.scanner)), det);
+    }
+    body.replaceChildren(all.length ? t : el("div", {class: "empty"}, "No issues match."), pager(HS, all.length, 100, draw));
+  }
+  draw();
+};
+
+/* ------------------------------------------------------------------ coverage */
+R.coverage = () => {
+  const s = $("t-coverage"), n = D.notes;
+  s.append(el("h2", {}, "Coverage and caveats"), el("div", {class: "caveat"}, el("ul", {}, D.coverage.map(c => el("li", {}, c)))));
+  for (const sec of n.sections || []) s.append(el("h2", {}, sec.heading || ""), el("div", {class: "card"},
+    (sec.paragraphs || []).map(p => el("p", {class: "prose", style: "margin:0 0 8px"}, p)), (sec.bullets || []).length ? el("ul", {}, sec.bullets.map(b => el("li", {}, b))) : null));
+  if ((n.reviewedRepos || []).length) s.append(el("h2", {}, "Reviewed repos — verdicts"), el("table", {}, el("tr", {}, el("th", {}, "Repo"), el("th", {}, "Verdict"), el("th", {}, "Note")),
+    n.reviewedRepos.map(x => el("tr", {class: "row", onclick: () => openRepo(x.repo)}, el("td", {}, x.repo || ""), el("td", {}, x.verdict || ""), el("td", {class: "small"}, x.note || "")))));
+  const tc = D.toolchain || {};
+  const rowsTc = [];
+  for (const [k, v] of Object.entries(tc.engines || {})) rowsTc.push([k, v.pinned, v.verification, v.status]);
+  if (tc.sast) rowsTc.push([tc.sast.selectedEngine || "sast", tc.sast.pinned, tc.sast.verification, tc.sast.status]);
+  if (tc.rules) rowsTc.push(["rules", tc.rules.pinnedCommit, tc.rules.verification, tc.rules.status]);
+  s.append(el("h2", {}, "Toolchain"), rowsTc.length ? el("table", {}, el("tr", {}, ["Component", "Pinned", "Verification", "Status"].map(h => el("th", {}, h))),
+    rowsTc.map(r => el("tr", {}, r.map(c => el("td", {class: "mono"}, c ?? "—"))))) : el("div", {class: "small"}, "No lockfile stamp."));
+  s.append(el("h2", {}, "Scan status"), el("div", {class: "card mono small"}, Object.entries(S.scanStatus).map(([k, v]) => `${k}: ${v}`).join(" · "),
+    Object.keys(S.degraded).length ? el("div", {}, "Degraded engines: " + Object.entries(S.degraded).map(([k, v]) => `${k} (${v} repos)`).join(", ")) : null));
+  if (S.failed.length) s.append(el("h2", {}, `Failed scans (${S.failed.length})`), el("div", {class: "card mono small"}, S.failed.map(f => el("div", {}, `${f.repo} (rc=${f.rc})`))));
+  s.append(el("h2", {}, "Method"), el("div", {class: "card small"}, "Engines: gitleaks (secrets), opengrep/semgrep (SAST), OSV.dev (dependencies). Each repo's band is its worst severity. Secrets are deduplicated by a hash of the value across repos. Manual-review findings come from .vibescan/manual.json per repo; analyst verdicts and narrative come from org_notes.json and secrets_triage.json. Secret values are recovered from the cloned source in memory only to compute the hash id. The cloned sources under ~/.vibescan/repos/ still contain every secret: restrict or delete them once remediation is tracked."));
+};
+
+/* ------------------------------------------------------------------ repo drawer */
+const byName = Object.fromEntries(D.repos.map(r => [r.name, r]));
+function openRepo(name) {
+  const r = byName[name]; if (!r) return;
+  const pn = document.querySelector("#drawer .pn");
+  const fs = D.findings.filter(f => f.repo === name), ss = D.secrets.filter(g => g.repos.includes(name));
+  const mx = Math.max(1, ...SEVS.map(k => r.bySeverity[k] || 0));
+  pn.replaceChildren(el("button", {class: "btn x", onclick: closeRepo}, "Close ✕"),
+    el("div", {class: "brand"}, "Repository"), el("h1", {}, r.name),
+    el("div", {style: "margin:6px 0"}, sev(r.risk), " ", tag(r.status || "?"), r.archived ? tag("archived") : null, r.reviewed ? tag("manually reviewed", "var(--acc)") : null, r.shallow ? tag("shallow clone") : null),
+    el("div", {class: "small", style: "display:flex;gap:14px;flex-wrap:wrap"}, r.url ? ext(r.url, "Open repository ↗") : null, r.report ? ext(r.report, "Full per-repo report ↗") : null,
+      el("span", {}, `score ${r.score ?? "—"} · ${fmt(r.total)} findings`)),
+    el("h2", {}, "Findings by severity"), el("div", {class: "card"}, SEVS.map(k => el("div", {class: "bar"}, el("span", {class: "k"}, k),
+      el("span", {class: "t"}, el("i", {style: `width:${100 * (r.bySeverity[k] || 0) / mx}%;background:${col(k)}`})), el("span", {class: "c"}, fmt(r.bySeverity[k] || 0))))),
+    Object.keys(r.byCategory).length ? el("div", {class: "small mono", style: "margin-top:8px"}, Object.entries(r.byCategory).map(([k, v]) => `${k} ${fmt(v)}`).join(" · ")) : null,
+    (r.coverageNotes || []).length ? el("div", {class: "caveat", style: "margin-top:12px"}, el("ul", {}, r.coverageNotes.map(c => el("li", {}, c)))) : null,
+    el("h2", {}, `Secrets (${ss.length} distinct)`), ss.length ? secretTable(ss) : el("div", {class: "small"}, "None."),
+    el("h2", {}, `Critical / high findings (${fs.length}${r.curatedOmitted ? `, ${r.curatedOmitted} more in the per-repo report` : ""})`),
+    fs.length ? el("div", {}, fs.slice(0, 200).map(findingCard)) : el("div", {class: "small"}, "None in the explorer."));
+  $("drawer").classList.add("on"); pn.scrollTop = 0;
+}
+function closeRepo() { $("drawer").classList.remove("on"); }
+document.querySelector("#drawer .bg").addEventListener("click", closeRepo);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeRepo(); });
+window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+show(location.hash.slice(1) || "overview");
+</script>
+</body></html>

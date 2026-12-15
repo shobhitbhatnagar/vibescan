@@ -43,7 +43,9 @@ def main():
         if not spec:
             print(f"  {name:9}: not pinned")
             continue
-        path = which(name)
+        # Resolve exactly as scan.py does: VibeScan's own bin dir first, then PATH.
+        own = lockfile.home_dir() / "bin" / (name + (".exe" if os.name == "nt" else ""))
+        path = str(own) if own.is_file() else which(name)
         if not path:
             print(f"  {name:9}: pinned {spec['version']} — NOT installed ({spec.get('verification')})")
             continue

@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -91,20 +92,33 @@ def run_cmd(cmd, timeout, env=None, cwd=None):
 
 
 def leaked_processes(exclude_pid):
-    """pgrep for engine/scanner processes, filtering this driver and its own command line."""
+    """List engine/scanner processes still running, excluding this driver and its ancestors.
+
+    Uses `ps` rather than `pgrep -af`: on macOS/BSD `pgrep -a` means "include ancestors"
+    (not "print args" as on Linux), so it matched the driver's own parent shells and
+    flagged every target as LEAK."""
     try:
-        r = subprocess.run(["pgrep", "-af", "scan.py|opengrep|semgrep|gitleaks|osv"],
-                           capture_output=True, text=True)
+        r = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True)
     except Exception:
         return []
-    out = []
+    procs = {}
     for line in r.stdout.splitlines():
-        pid = line.split(" ", 1)[0]
-        if pid == str(exclude_pid) or pid == str(os.getpid()):
+        parts = line.strip().split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            procs[int(parts[0])] = (int(parts[1]), parts[2])
+    skip, p = set(), os.getpid()
+    while p in procs and p not in skip:   # this driver and every ancestor
+        skip.add(p)
+        p = procs[p][0]
+    skip.add(int(exclude_pid))
+    pat = re.compile(r"scan\.py|opengrep|semgrep|gitleaks|osv_deps")
+    out = []
+    for pid, (_ppid, cmd) in procs.items():
+        if pid in skip or not pat.search(cmd):
             continue
-        if "validate.py" in line or "pgrep" in line:
+        if "validate.py" in cmd or " ps -axo" in cmd:
             continue
-        out.append(line)
+        out.append(f"{pid} {cmd}")
     return out
 
 
