@@ -221,8 +221,8 @@ def _():
 
 @case(HERMETIC, "unsupported lockfile -> partial/unknown + note")
 def _():
-    _, s, h, _ = run(build({"poetry.lock": "x", "a.py": BENIGN}), hermetic_env())
-    assert s["scanStatus"] == "partial" and any("poetry.lock" in c for c in s.get("coverageNotes", [])), s
+    _, s, h, _ = run(build({"build.gradle": "x", "a.py": BENIGN}), hermetic_env())
+    assert s["scanStatus"] == "partial" and any("build.gradle" in c for c in s.get("coverageNotes", [])), s
     assert '#3fb950">0 findings' not in h
 
 
@@ -303,7 +303,7 @@ def _():
 @case(HERMETIC, "REGRESSION: --render preserves partial status")
 def _():
     env = hermetic_env()
-    t = build({"poetry.lock": "x", "a.py": BENIGN})
+    t = build({"build.gradle": "x", "a.py": BENIGN})
     _, s1, _h, _ = run(t, env)
     assert s1["scanStatus"] == "partial", s1
     (t / ".vibescan" / "manual.json").write_text('{"findings":[]}')
@@ -634,6 +634,179 @@ def _():
     sk = {s["package"]: s["specification"] for s in skipped}
     assert sk == {"flask": "(unpinned)", "x": "(unpinned)", "bar": ">=1.0", "baz": "==1.*"}, sk
     assert inc == ["other.txt"], inc
+
+
+@case(HERMETIC, "v0.4.1: pnpm v9 / v6 / v5 lockfile parser (unit)")
+def _():
+    m = _load("osv_deps")
+    t = build({
+        "v9/pnpm-lock.yaml": "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n"
+            "      lodash:\n        specifier: ^4.17.0\n        version: 4.17.20\n\npackages:\n\n"
+            "  lodash@4.17.20:\n    resolution: {integrity: sha512-x}\n\n"
+            "  '@babel/core@7.20.0':\n    resolution: {integrity: sha512-y}\n\n"
+            "  react-dom@18.2.0(react@18.2.0):\n    resolution: {integrity: sha512-z}\n\n"
+            "  foo@file:../foo:\n    resolution: {directory: ../foo}\n\nsnapshots:\n\n"
+            "  lodash@4.17.20: {}\n  ignored@9.9.9: {}\n",
+        "v6/pnpm-lock.yaml": "lockfileVersion: '6.0'\n\npackages:\n\n"
+            "  /minimist@1.2.5:\n    resolution: {integrity: sha512-a}\n"
+            "  /@types/node@18.0.0(typescript@5.0.0):\n    dev: true\n",
+        "v5/pnpm-lock.yaml": "lockfileVersion: 5.4\n\npackages:\n\n"
+            "  /minimist/1.2.5:\n    resolution: {integrity: sha512-a}\n"
+            "  /@scope/pkg/2.0.0_react@18.2.0:\n    dev: false\n",
+    })
+    d, sk, ok = m._collect_pnpm(str(t / "v9/pnpm-lock.yaml"))
+    assert ok and d == {("lodash", "4.17.20"), ("@babel/core", "7.20.0"), ("react-dom", "18.2.0")}, d
+    assert [x["package"] for x in sk] == ["foo"], sk
+    d, _sk, _ = m._collect_pnpm(str(t / "v6/pnpm-lock.yaml"))
+    assert d == {("minimist", "1.2.5"), ("@types/node", "18.0.0")}, d
+    d, _sk, _ = m._collect_pnpm(str(t / "v5/pnpm-lock.yaml"))
+    assert d == {("minimist", "1.2.5"), ("@scope/pkg", "2.0.0")}, d
+
+
+@case(HERMETIC, "v0.4.1: yarn.lock v1 (plain + quoted keys) and berry parser (unit)")
+def _():
+    m = _load("osv_deps")
+    t = build({
+        "v1/yarn.lock": "# yarn lockfile v1\n\n\n"
+            "lodash@^4.17.0, lodash@^4.17.20:\n  version \"4.17.20\"\n"
+            "  resolved \"https://registry.yarnpkg.com/lodash/-/lodash-4.17.20.tgz\"\n"
+            "  dependencies:\n    version \"9.9.9\"\n\n"
+            "\"@babel/core@^7.0.0\":\n  \"version\" \"7.20.0\"\n  \"resolved\" \"https://r/x.tgz\"\n\n"
+            "gitdep@git+https://github.com/x/y.git:\n  version \"1.0.0\"\n"
+            "  resolved \"git+https://github.com/x/y.git#abc\"\n",
+        "berry/yarn.lock": "__metadata:\n  version: 6\n  cacheKey: 8\n\n"
+            "\"lodash@npm:^4.17.0\":\n  version: 4.17.21\n  resolution: \"lodash@npm:4.17.21\"\n\n"
+            "\"@scope/a@npm:1.0.0\":\n  version: 1.0.0\n  resolution: \"@scope/a@npm:1.0.0\"\n\n"
+            "\"my-app@workspace:.\":\n  version: 0.0.0-use.local\n  resolution: \"my-app@workspace:.\"\n",
+    })
+    d, sk, ok = m._collect_yarn(str(t / "v1/yarn.lock"))
+    assert ok and d == {("lodash", "4.17.20"), ("@babel/core", "7.20.0")}, d
+    assert [x["package"] for x in sk] == ["gitdep"], sk
+    d, sk, _ = m._collect_yarn(str(t / "berry/yarn.lock"))
+    assert d == {("lodash", "4.17.21"), ("@scope/a", "1.0.0")} and sk == [], (d, sk)
+
+
+@case(HERMETIC, "v0.4.1: Cargo / poetry / uv / Pipfile.lock parsers (unit)")
+def _():
+    m = _load("osv_deps")
+    t = build({
+        "Cargo.lock": "version = 3\n\n[[package]]\nname = \"myapp\"\nversion = \"0.1.0\"\n"
+            "dependencies = [\n \"serde\",\n]\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.100\"\n"
+            "source = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"ab\"\n\n"
+            "[[package]]\nname = \"forked\"\nversion = \"0.2.0\"\n"
+            "source = \"git+https://github.com/x/forked?rev=1#deadbeef\"\n",
+        "poetry.lock": "[[package]]\nname = \"requests\"\nversion = \"2.0.0\"\n"
+            "description = \"x\"\n\n[package.dependencies]\nversion = \"9\"\n\n"
+            "[[package]]\nname = \"mylib\"\nversion = \"0.1.0\"\n\n[package.source]\n"
+            "type = \"git\"\nurl = \"https://github.com/x/mylib\"\n\n"
+            "[[package]]\nname = \"local\"\nversion = \"0.0.1\"\n\n[package.source]\ntype = \"directory\"\n\n"
+            "[metadata]\nlock-version = \"2.0\"\n",
+        "uv.lock": "version = 1\n\n[[package]]\nname = \"me\"\nversion = \"0.1.0\"\n"
+            "source = { editable = \".\" }\n\n[[package]]\nname = \"jinja2\"\nversion = \"2.10\"\n"
+            "source = { registry = \"https://pypi.org/simple\" }\n",
+        "Pipfile.lock": json.dumps({"_meta": {}, "default": {"django": {"version": "==2.2.0"},
+            "gitpkg": {"git": "https://x"}}, "develop": {"pytest": {"version": "==6.0.0"}}}),
+    })
+    d, sk, ok = m._collect_cargo(str(t / "Cargo.lock"))
+    assert ok and d == {("serde", "1.0.100")} and [x["package"] for x in sk] == ["forked"], (d, sk)
+    d, sk, _ = m._collect_poetry(str(t / "poetry.lock"))
+    assert d == {("requests", "2.0.0")} and [x["package"] for x in sk] == ["mylib"], (d, sk)
+    d, sk, _ = m._collect_uv(str(t / "uv.lock"))
+    assert d == {("jinja2", "2.10")} and sk == [], (d, sk)
+    d, sk, _ = m._collect_pipfile_lock(str(t / "Pipfile.lock"))
+    assert d == {("django", "2.2.0"), ("pytest", "6.0.0")} and [x["package"] for x in sk] == ["gitpkg"], (d, sk)
+
+
+@case(HERMETIC, "v0.4.1: Gemfile.lock / composer.lock / go.mod / go.sum parsers (unit)")
+def _():
+    m = _load("osv_deps")
+    t = build({
+        "Gemfile.lock": "PATH\n  remote: .\n  specs:\n    mygem (0.1.0)\n\nGEM\n"
+            "  remote: https://rubygems.org/\n  specs:\n    rails (6.0.0)\n      actionpack (= 6.0.0)\n"
+            "    nokogiri (1.10.0-x86_64-linux)\n\nPLATFORMS\n  ruby\n\nBUNDLED WITH\n   2.3.0\n",
+        "composer.lock": json.dumps({"packages": [{"name": "monolog/monolog", "version": "v1.0.0"},
+            {"name": "x/dev", "version": "dev-main"}], "packages-dev": [{"name": "phpunit/phpunit", "version": "9.0.0"}]}),
+        "go.mod": "module example.com/app\n\ngo 1.21\n\nrequire github.com/a/b v1.2.3\n\n"
+            "require (\n\tgolang.org/x/net v0.0.0-20200101-abcdef // indirect\n"
+            "\tgithub.com/c/d v2.0.0+incompatible\n)\n\nreplace github.com/a/b => ../b\n",
+        "sumonly/go.sum": "github.com/a/b v1.2.3 h1:x=\ngithub.com/a/b v1.2.3/go.mod h1:y=\n"
+            "github.com/a/b v1.10.0 h1:z=\ngithub.com/e/f v0.1.0/go.mod h1:w=\n",
+    })
+    d, _sk, ok = m._collect_gemfile_lock(str(t / "Gemfile.lock"))
+    assert ok and d == {("rails", "6.0.0"), ("nokogiri", "1.10.0")}, d
+    d, sk, _ = m._collect_composer_lock(str(t / "composer.lock"))
+    assert d == {("monolog/monolog", "1.0.0"), ("phpunit/phpunit", "9.0.0")} and [x["package"] for x in sk] == ["x/dev"], (d, sk)
+    d, _sk, _ = m._collect_go_mod(str(t / "go.mod"))
+    assert d == {("github.com/a/b", "v1.2.3"), ("golang.org/x/net", "v0.0.0-20200101-abcdef"),
+                 ("github.com/c/d", "v2.0.0+incompatible")}, d
+    d, _sk, _ = m._collect_go_sum(str(t / "sumonly/go.sum"))
+    assert d == {("github.com/a/b", "v1.10.0")}, d
+
+
+@case(HERMETIC, "v0.4.1: lockfile covers its manifest; pom.xml still unsupported")
+def _():
+    env = hermetic_env()
+    t = build({"Cargo.toml": "[package]\nname='x'\n",
+               "Cargo.lock": "[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n"
+                             "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+               "web/package.json": '{"dependencies":{"lodash":"^4.17.0"}}',
+               "web/pnpm-lock.yaml": "lockfileVersion: '9.0'\n\npackages:\n\n  lodash@4.17.20:\n    resolution: {}\n",
+               "Gemfile": "gem 'rails'\n", "svc/pom.xml": "<project/>"})
+    out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "osv_deps.py"), str(t)],
+                         env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
+    r = json.loads(out.stdout)
+    assert r.get("unsupportedManifestFiles") == ["Gemfile", "svc/pom.xml"], r.get("unsupportedManifestFiles")
+    assert r.get("skippedSpecifications") == [] and r.get("packagesCollected") == 2, r
+    assert r.get("queryErrorReasons", {}).get("offline") == 2, r.get("queryErrorReasons")
+
+
+@case(HERMETIC, "v0.4.1: OSV retry on 503, bisect on 400, reasons recorded (unit)")
+def _():
+    import urllib.error
+    m = _load("osv_deps")
+    m._sleep = lambda s: None
+    old = os.environ.pop("VIBESCAN_OFFLINE", None)
+    try:
+        def http(code):
+            return urllib.error.HTTPError("u", code, "x", {}, None)
+        calls = {"n": 0}
+
+        def flaky(url, payload, timeout=60):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise http(503)
+            return {"results": [{"vulns": [{"id": "GHSA-1"}]} for _ in payload["queries"]]}
+        m._post = flaky
+        reasons = {}
+        res = m._query_batch([("a", "1.0.0", "npm"), ("b", "2.0.0", "npm")], reasons)
+        assert res == [["GHSA-1"], ["GHSA-1"]] and calls["n"] == 3 and not reasons, (res, calls, reasons)
+
+        def picky(url, payload, timeout=60):
+            if any(q["package"]["name"] == "bad" for q in payload["queries"]):
+                raise http(400)
+            return {"results": [{} for _ in payload["queries"]]}
+        m._post = picky
+        reasons = {}
+        res = m._query_batch([("a", "1", "npm"), ("bad", "1", "npm"), ("c", "1", "npm"), ("d", "1", "npm")], reasons)
+        assert res == [[], None, [], []], res
+        assert reasons == {"HTTP 400": 1}, reasons
+
+        def down(url, payload, timeout=60):
+            raise http(503)
+        m._post = down
+        reasons = {}
+        res = m._query_batch([("a", "1", "npm")], reasons)
+        assert res == [None] and reasons == {"HTTP 503": 1}, (res, reasons)
+
+        def paged(url, payload, timeout=60):
+            if "queries" in payload:
+                return {"results": [{"vulns": [{"id": "V1"}], "next_page_token": "t1"}]}
+            return {"vulns": [{"id": "V2"}]} if payload["page_token"] == "t1" else {}
+        m._post = paged
+        assert m._query_batch([("a", "1", "npm")], {}) == [["V1", "V2"]]
+    finally:
+        if old is not None:
+            os.environ["VIBESCAN_OFFLINE"] = old
 
 
 @case(HERMETIC, "P1#11: empty target -> unknown, never clean")

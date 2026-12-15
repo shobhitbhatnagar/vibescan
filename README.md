@@ -10,7 +10,13 @@ plain-English fixes. It can also passively check a running app (DAST), and roll 
 GitHub organisation into one interactive report. No hosted service, no account: everything
 runs locally using open-source engines.
 
-**Current version: 0.4.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+**Current version: 0.4.1** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+
+## What's new in 0.4.1
+
+- **More dependency ecosystems.** OSV now reads `pnpm-lock.yaml` (v5–v9), `yarn.lock` (v1 and berry), `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`, `go.mod` (or `go.sum` alone), as well as npm and PyPI.
+- **OSV retries.** Timeouts, rate limits and 5xx are retried with backoff, so a flaky network
+  no longer leaves a scan `partial`.
 
 ## What's new in 0.4.0
 
@@ -34,7 +40,7 @@ scanner config ignored by default, report-injection fixes, exact DAST loopback c
 | Secrets | Gitleaks | MIT |
 | SAST (injection, XSS, etc.) | Opengrep / Semgrep engine + bundled `ai-patterns.yml` | LGPL 2.1 (engine); bundled pack is original |
 | SAST (multi-language, auto-selected) | opengrep-rules mirror | LGPL 2.1 + Commons Clause (no-sell) |
-| Dependency vulnerabilities | OSV.dev API (`package.json`, npm lockfiles, `requirements.txt`) | Apache 2.0 |
+| Dependency vulnerabilities | OSV.dev API (npm, pnpm, yarn, PyPI incl. poetry/uv/Pipfile, Cargo, Go, RubyGems, Packagist) | Apache 2.0 |
 | Passive DAST | `scripts/web_scan.py` (headers, TLS, cookies, CORS, exposed paths) | MIT |
 
 TruffleHog (AGPL) and Semgrep's registry / `--config auto` path (login + telemetry) are
@@ -163,7 +169,7 @@ Multi-language coverage beyond this pack comes from the auto-selected opengrep-r
 ## Tests
 
 ```bash
-python3 tests/e2e_test.py      # 51 hermetic tests (fake secrets only); live cases need network
+python3 tests/e2e_test.py      # 57 hermetic tests (fake secrets only); live cases need network
 python3 tests/validate.py      # reproducible validation bundle against public targets
 ```
 
