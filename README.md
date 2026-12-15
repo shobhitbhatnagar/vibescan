@@ -10,7 +10,15 @@ plain-English fixes. It can also passively check a running app (DAST), and roll 
 GitHub organisation into one interactive report. No hosted service, no account: everything
 runs locally using open-source engines.
 
-**Current version: 0.4.2** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+**Current version: 0.4.3** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
+
+## What's new in 0.4.3
+
+- **Interactive dashboard for every scan.** A single-repo scan now also writes
+  `<target>/.vibescan/dashboard.html`: the same tabbed page as the org report (overview, priority
+  actions, findings explorer, secrets, recurring issues, coverage), but scoped to one repo and
+  holding every finding at every severity. Rebuild it any time with `scan.py --render <target>`,
+  or directly with `scripts/org_report.py <target> --single --out <target>/.vibescan`.
 
 ## What's new in 0.4.2
 
@@ -120,7 +128,7 @@ Cross-platform — runs anywhere Python does (macOS, Linux, Windows):
 ```bash
 python3 scripts/scan.py <dir-or-repo-url>        # macOS / Linux
 python scripts\scan.py  <dir-or-repo-url>        # Windows
-# writes <target>/.vibescan/findings.json, report.md, report.html
+# writes <target>/.vibescan/findings.json, report.md, report.html, dashboard.html
 ```
 
 A repo URL is cloned durably into `~/.vibescan/repos/<name>/` and re-scans diff against the
@@ -211,7 +219,7 @@ Multi-language coverage beyond this pack comes from the auto-selected opengrep-r
 ## Tests
 
 ```bash
-python3 tests/e2e_test.py      # 58 hermetic tests (fake secrets only); live cases need network
+python3 tests/e2e_test.py      # 60 hermetic tests (fake secrets only); live cases need network
 python3 tests/validate.py      # reproducible validation bundle against public targets
 ```
 

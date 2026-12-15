@@ -1043,6 +1043,43 @@ def _():
     assert rc != 0 and not any(victim.iterdir()), (rc, log, list(victim.iterdir()))
 
 
+@case(HERMETIC, "dashboard: --single keeps every severity, no per-repo cap, repo wording (0.4.3)")
+def _():
+    root = _mkdtemp()
+    sevs = ["critical", "high", "medium", "low", "info"]
+    fs = [{"category": "insecure_pattern", "severity": sevs[i % 5], "title": f"T{i}", "scanner": "opengrep",
+           "filePath": f"f{i % 7}.py", "lineStart": i + 1, "fingerprint": f"fp{i}"} for i in range(400)]
+    d = _org_repo(root, "myapp", {"a.py": "x = 1\n"}, [], fs)
+    out = _mkdtemp() / "dash"
+    rc, log = _org_run([str(d), "--single", "--out", str(out)])
+    assert rc == 0, log
+    assert sorted(p.name for p in out.iterdir()) == ["dashboard.html"], list(out.iterdir())
+    data = _org_html_data((out / "dashboard.html").read_text())
+    assert data["mode"] == "repo" and data["title"].startswith("myapp"), data["title"]
+    assert len(data["findings"]) == 400, len(data["findings"])
+    assert {f["severity"] for f in data["findings"]} == set(sevs)
+    assert not any("repos scanned" in c for c in data["coverage"]), data["coverage"]
+    d2 = _org_repo(root, "other", {"b.py": "y = 2\n"}, [], fs[:3])
+    rc, log = _org_run([str(d), str(d2), "--single", "--out", str(_mkdtemp())])
+    assert rc != 0, "--single with two targets should fail"
+
+
+@case(HERMETIC, "dashboard: scan and --render write .vibescan/dashboard.html (0.4.3)")
+def _():
+    env = hermetic_env()
+    t = build({"a.py": BENIGN})
+    rc, s1, _h, err = run(t, env)
+    dash = t / ".vibescan" / "dashboard.html"
+    assert dash.is_file(), f"no dashboard after scan: {err[-300:]}"
+    assert _org_html_data(dash.read_text())["mode"] == "repo"
+    (t / ".vibescan" / "manual.json").write_text(json.dumps({"findings": [
+        {"category": "auth_issue", "severity": "high", "title": "IDOR-DASH", "filePath": "a.py", "lineStart": 1}]}))
+    dash.unlink()
+    run(t, env, extra=["--render"])
+    data = _org_html_data(dash.read_text())
+    assert any(f["title"] == "IDOR-DASH" and f["scanner"] == "review" for f in data["findings"]), data["findings"]
+
+
 @case(HERMETIC, "normalize: two redacted secrets in one file stay distinct (unit)")
 def _():
     nz = _load("normalize")

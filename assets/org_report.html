@@ -77,7 +77,7 @@ footer{color:var(--dim);font:12px ui-monospace,Menlo,monospace;text-align:center
 </style></head>
 <body>
 <header>
-  <div class="brand"><b>VibeScan</b> · organisation report</div>
+  <div class="brand"><b>VibeScan</b> · <span id="kind">organisation report</span></div>
   <h1 id="title"></h1>
   <div class="sub" id="sub"></div>
   <div class="class" id="class"></div>
@@ -162,15 +162,20 @@ function sortRows(rows, cols, state) {
 const match = (q, ...fields) => !q || fields.some(f => String(f || "").toLowerCase().includes(q));
 
 /* ------------------------------------------------------------------ header + tabs */
+const REPO = D.mode === "repo", R0 = D.repos[0] || {};
 const S = D.summary, live = D.secrets.filter(g => g.verdict === "real" || g.verdict === "likely-real");
 const reviewHi = D.findings.filter(f => f.scanner === "review" && (f.severity === "critical" || f.severity === "high"));
 $("title").textContent = D.title;
-$("sub").textContent = `Generated ${D.generatedAt} · ${fmt(S.repos)} repos` + (S.archived ? ` (${S.archived} archived)` : "") +
-  ` · ${fmt(S.reviewedRepos)} with manual review`;
+$("sub").textContent = REPO
+  ? `Generated ${D.generatedAt} · ${fmt(R0.total)} findings · risk ${R0.risk}` + (R0.score != null ? ` (score ${R0.score})` : "") +
+    ` · scan ${R0.status || "unknown"}` + (R0.reviewed ? " · manually reviewed" : "")
+  : `Generated ${D.generatedAt} · ${fmt(S.repos)} repos` + (S.archived ? ` (${S.archived} archived)` : "") +
+    ` · ${fmt(S.reviewedRepos)} with manual review`;
+if (REPO) $("kind").textContent = "repository report";
 $("class").textContent = D.classification;
-$("foot").textContent = `VibeScan org report · ${D.schema} · ${D.generatedAt}`;
+$("foot").textContent = `VibeScan ${REPO ? "repository" : "org"} report · ${D.schema} · ${D.generatedAt}`;
 const TABS = [["overview", "Overview"], ["actions", "Priority actions", (D.notes.priorityActions || []).length + live.length + reviewHi.length],
-  ["repos", "Repos", D.repos.length], ["findings", "Findings", D.findings.length], ["secrets", "Secrets", D.secrets.length],
+  ...(REPO ? [] : [["repos", "Repos", D.repos.length]]), ["findings", "Findings", D.findings.length], ["secrets", "Secrets", D.secrets.length],
   ["hotspots", "Recurring issues", D.hotspots.length], ["coverage", "Coverage & method"]];
 const rendered = {};
 function show(t) {
@@ -187,7 +192,15 @@ R.overview = () => {
   const s = $("t-overview");
   const bands = S.riskBands, totalRepos = BANDS.reduce((a, b) => a + (bands[b] || 0), 0) || 1;
   const kp = (v, l, h, go) => el("div", {class: "card kpi", onclick: go}, el("div", {class: "v"}, v), el("div", {class: "l"}, l), h ? el("div", {class: "h"}, h) : null);
-  s.append(el("div", {class: "grid kpis"},
+  const sevGo = (...v) => () => findingFilter({sev: new Set(v)});
+  if (REPO) s.append(el("div", {class: "grid kpis"},
+    kp(R0.score ?? "—", `risk: ${R0.risk}`, `scan ${R0.status || "unknown"}` + (R0.degraded && R0.degraded.length ? ` · ${R0.degraded.join(", ")} incomplete` : ""), () => show("coverage")),
+    kp(fmt(live.length), "secrets to rotate", `${fmt(S.secrets.distinct)} distinct · ${fmt(S.secrets.hits)} hits`, () => secretFilter(["real", "likely-real"])),
+    kp(fmt(reviewHi.length), "manual crit/high", R0.reviewed ? "manual review included" : "no manual review yet", () => findingFilter({scanner: "review"})),
+    kp(fmt(S.bySeverity.critical), "critical findings", `${fmt(S.bySeverity.high)} high`, sevGo("critical", "high")),
+    kp(fmt(S.bySeverity.medium), "medium findings", `${fmt(S.bySeverity.low)} low · ${fmt(S.bySeverity.info)} info`, sevGo("medium", "low", "info")),
+    kp(fmt(R0.total), "total findings", `${fmt(Object.keys(S.byCategory).length)} categories`, () => findingFilter({}))));
+  else s.append(el("div", {class: "grid kpis"},
     kp(fmt(S.repos), "repos scanned", S.failed.length ? `${S.failed.length} failed` : "none failed", () => show("repos")),
     kp(fmt(bands.critical), "critical-band repos", `${fmt(bands.high)} high`, () => repoFilter({band: "critical"})),
     kp(fmt(live.length), "secrets to rotate", `${fmt(S.secrets.distinct)} distinct · ${fmt(S.secrets.hits)} hits`, () => secretFilter(["real", "likely-real"])),
@@ -195,7 +208,7 @@ R.overview = () => {
     kp(fmt(bands.unknown), "unknown (not clean)", `${fmt(S.scanStatus.partial || 0)} partial scans`, () => repoFilter({band: "unknown"})),
     kp(fmt(S.bySeverity.critical), "raw critical findings", `${fmt(S.bySeverity.high)} high`, () => show("findings"))));
   if (D.summaryText) s.append(el("h2", {}, "Summary"), el("div", {class: "card prose"}, D.summaryText));
-  s.append(el("h2", {}, "Risk bands"), el("div", {class: "card"},
+  if (!REPO) s.append(el("h2", {}, "Risk bands"), el("div", {class: "card"},
     el("div", {class: "stack"}, BANDS.filter(b => bands[b]).map(b => el("div", {title: `${b}: ${bands[b]}`,
       style: `flex:${bands[b]};background:${col(b)}`, onclick: () => repoFilter({band: b})}))),
     el("div", {class: "legend"}, BANDS.map(b => el("span", {onclick: () => repoFilter({band: b})},
@@ -208,12 +221,23 @@ R.overview = () => {
     el("div", {}, el("h2", {}, "Findings by category"), el("div", {class: "card"}, bars(Object.fromEntries(Object.entries(S.byCategory).slice(0, 8)), () => "var(--acc)"))),
     el("div", {}, el("h2", {}, "Distinct secrets by verdict"), el("div", {class: "card"}, bars(sv, col),
       el("div", {class: "small", style: "margin-top:8px"}, `${S.secrets.analystTriaged} triaged by an analyst; the rest are heuristic. "likely-real" is not confirmed. ${S.secrets.reposFalsePositiveOnly} repos have false-positive secret hits only.`))),
-    el("div", {}, el("h2", {}, "Highest-risk repos"), el("div", {class: "card", style: "padding:4px 8px"}, el("table", {},
+    REPO ? topFiles() : el("div", {}, el("h2", {}, "Highest-risk repos"), el("div", {class: "card", style: "padding:4px 8px"}, el("table", {},
       el("tr", {}, el("th", {}, "Repo"), el("th", {}, "Risk"), el("th", {}, "Secrets"), el("th", {}, "Manual C/H")),
       D.repos.slice(0, 10).map(r => el("tr", {class: "row", onclick: () => openRepo(r.name)}, el("td", {}, r.name),
         el("td", {}, sev(r.risk)), num(r.likelyRealSecrets, col("critical")), num(r.manual.critical + r.manual.high, col("high")))))))));
   s.append(el("h2", {}, "Coverage — read before quoting numbers"), el("div", {class: "caveat"}, el("ul", {}, D.coverage.map(c => el("li", {}, c)))));
 };
+
+function topFiles() {
+  const by = {};
+  for (const f of D.findings) { const k = f.file || "(no file)"; const o = by[k] || (by[k] = {file: k, n: 0, worst: "info", c: 0}); o.n++;
+    if (SEVS.indexOf(f.severity) < SEVS.indexOf(o.worst)) o.worst = f.severity; if (f.severity === "critical" || f.severity === "high") o.c++; }
+  const top = Object.values(by).sort((a, b) => SEVS.indexOf(a.worst) - SEVS.indexOf(b.worst) || b.c - a.c || b.n - a.n).slice(0, 10);
+  return el("div", {}, el("h2", {}, "Files with the most serious findings"), el("div", {class: "card", style: "padding:4px 8px"}, el("table", {},
+    el("tr", {}, el("th", {}, "File"), el("th", {}, "Worst"), el("th", {}, "Crit/high"), el("th", {}, "All")),
+    top.map(o => el("tr", {class: "row", onclick: () => findingFilter({q: o.file.toLowerCase()})}, el("td", {class: "mono small"}, o.file),
+      el("td", {}, sev(o.worst)), num(o.c, col("high")), num(o.n))))));
+}
 
 /* ------------------------------------------------------------------ priority actions */
 R.actions = () => {
@@ -224,7 +248,7 @@ R.actions = () => {
       el("h3", {}, p.title || ""), p.detail ? el("div", {class: "prose"}, p.detail) : null,
       (p.repos || []).length ? el("div", {style: "margin-top:8px"}, p.repos.map(repoChip)) : null,
       (p.locations || []).length ? el("div", {class: "small mono", style: "margin-top:6px"}, p.locations.join(" · ")) : null))));
-  else s.append(el("div", {class: "caveat"}, "No analyst priority actions yet. Add them to org_notes.json → priorityActions and rebuild. The tables below are generated from the data."));
+  else s.append(el("div", {class: "caveat"}, REPO ? "No analyst priority actions yet. Add them to .vibescan/dashboard_notes.json → priorityActions and re-run scan.py --render. The tables below are generated from the data." : "No analyst priority actions yet. Add them to org_notes.json → priorityActions and rebuild. The tables below are generated from the data."));
   s.append(el("h2", {}, `Secrets to rotate or contain (${live.length})`));
   s.append(live.length ? secretTable(live.slice(0, 60)) : el("div", {class: "empty"}, "No real or likely-real secrets."));
   if (live.length > 60) s.append(el("div", {class: "small"}, el("a", {href: "#secrets", onclick: e => { e.preventDefault(); secretFilter(["real", "likely-real"]); }}, `All ${live.length} in the Secrets tab →`)));
@@ -267,7 +291,7 @@ R.repos = () => {
 };
 
 /* ------------------------------------------------------------------ findings */
-const FS = {q: "", repo: "", sev: new Set(["critical", "high"]), cat: "", scanner: "", conf: "", verified: false, page: 0};
+const FS = {q: "", repo: "", sev: new Set(REPO ? SEVS : ["critical", "high"]), cat: "", scanner: "", conf: "", verified: false, page: 0};
 const cats = [...new Set(D.findings.map(f => f.category))].sort(), scanners = [...new Set(D.findings.map(f => f.scanner))].sort();
 function findingFilter(f) { Object.assign(FS, {q: "", repo: "", cat: "", scanner: "", conf: "", verified: false, page: 0, sev: new Set(SEVS)}, f); rendered.findings = false; $("t-findings").replaceChildren(); show("findings"); }
 function findingCard(f) {
@@ -282,7 +306,9 @@ function findingCard(f) {
 R.findings = () => {
   const s = $("t-findings"), body = el("div"), cnt = el("span", {class: "count"});
   const sel = (key, opts, label) => el("select", {onchange: e => { FS[key] = e.target.value; FS.page = 0; draw(); }}, el("option", {value: ""}, label), opts.map(o => el("option", {value: o, selected: FS[key] === o || null}, o)));
-  s.append(el("div", {class: "caveat", style: "margin-bottom:12px"}, `Holds ${fmt(S.findingsInExplorer)} of ${fmt(S.criticalHighTotal)} critical/high findings: every manual-review finding, then engine critical/high by repo risk. Medium/low findings and the rest live in each repo's own report.`),
+  s.append(el("div", {class: "caveat", style: "margin-bottom:12px"}, REPO
+      ? `Holds all ${fmt(S.findingsInExplorer)} findings from this scan, every severity. Filter by severity, category or scanner, or search by file.`
+      : `Holds ${fmt(S.findingsInExplorer)} of ${fmt(S.criticalHighTotal)} critical/high findings: every manual-review finding, then engine critical/high by repo risk. Medium/low findings and the rest live in each repo's own report.`),
     el("div", {class: "controls"}, el("input", {type: "search", placeholder: "Search title, file, evidence…", value: FS.q, oninput: e => { FS.q = e.target.value.toLowerCase(); FS.page = 0; draw(); }}),
       el("input", {type: "search", placeholder: "Repo…", value: FS.repo, style: "min-width:150px", oninput: e => { FS.repo = e.target.value.toLowerCase(); FS.page = 0; draw(); }}),
       chipToggle(SEVS, FS.sev, col, () => { FS.page = 0; draw(); }), sel("cat", cats, "All categories"), sel("scanner", scanners, "All scanners"),
@@ -341,7 +367,7 @@ const HCOLS = [{h: "Severity", k: h => -SEVS.indexOf(h.severity)}, {h: "Category
   {h: "Repos", k: h => h.repoCount}, {h: "Findings", k: h => h.findings}, {h: "Scanner", k: h => h.scanner}];
 R.hotspots = () => {
   const s = $("t-hotspots"), body = el("div"), cnt = el("span", {class: "count"});
-  s.append(el("div", {class: "small", style: "margin-bottom:10px"}, "The same issue across many repos usually has one root cause — a shared template, base image, library or copied config. Fix it once at the source."),
+  s.append(el("div", {class: "small", style: "margin-bottom:10px"}, REPO ? "Issues that occur more than once in this repo. Repeats usually share one root cause — a helper, a copied pattern or one outdated dependency. Fix it once at the source." : "The same issue across many repos usually has one root cause — a shared template, base image, library or copied config. Fix it once at the source."),
     el("div", {class: "controls"}, el("input", {type: "search", placeholder: "Search issues…", oninput: e => { HS.q = e.target.value.toLowerCase(); HS.page = 0; draw(); }}),
       chipToggle(SEVS, HS.sev, col, () => { HS.page = 0; draw(); }), cnt,
       el("button", {class: "btn", onclick: () => csv("hotspots.csv", [["severity", h => h.severity], ["category", h => h.category], ["title", h => h.title], ["repos", h => h.repoCount], ["findings", h => h.findings], ["repo_list", h => h.repos.join(" ")]], rows())}, "Export CSV")), body);

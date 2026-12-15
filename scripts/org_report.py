@@ -334,7 +334,7 @@ def blob_url(r, file, line):
     return u + (f"#L{line}" if isinstance(line, int) and line > 0 else "")
 
 
-def scan_repo(target, name, meta, curated, hot, cap_per_repo):
+def scan_repo(target, name, meta, curated, hot, cap_per_repo, all_sev=False):
     d = load_json(Path(target) / ".vibescan" / "findings.json")
     if not isinstance(d, dict):
         return None
@@ -377,8 +377,11 @@ def scan_repo(target, name, meta, curated, hot, cap_per_repo):
             pick.append((1, x))
         elif sev == "high" and x.get("confidence") != "low":
             pick.append((2, x))
-    pick.sort(key=lambda t: (t[0], SCANNER_RANK.get(t[1].get("scanner"), 5)))
-    kept = [x for tier, x in pick if tier == 0] + [x for tier, x in pick if tier > 0][:cap_per_repo]
+        elif all_sev:
+            pick.append((3, x))
+    pick.sort(key=lambda t: (t[0], SEV_RANK.get(t[1].get("severity"), 9), SCANNER_RANK.get(t[1].get("scanner"), 5)))
+    rest = [x for tier, x in pick if tier > 0]
+    kept = [x for tier, x in pick if tier == 0] + (rest if cap_per_repo is None else rest[:cap_per_repo])
     for x in kept:
         seen[x.get("severity")] += 1
         curated.append({"repo": name, "severity": x.get("severity"), "category": x.get("category"),
@@ -401,6 +404,7 @@ def repo_rank(r):
 
 # ----------------------------------------------------------------------------- build
 def build(args):
+    single = bool(getattr(args, "single", False))
     targets, failed = collect_targets(args)
     if not targets:
         sys.exit("error: no scanned repos found (need <dir>/.vibescan/findings.json). "
@@ -415,7 +419,7 @@ def build(args):
 
     curated, hot, repos = [], {}, []
     for t, name in targets.items():
-        r = scan_repo(t, name, meta, curated, hot, args.per_repo)
+        r = scan_repo(t, name, meta, curated, hot, None if single else args.per_repo, all_sev=single)
         if r:
             repos.append(r)
     secrets = secret_groups(repos, triage)
@@ -439,7 +443,8 @@ def build(args):
 
     hotspots = sorted(({**h, "repos": sorted(h["repos"]), "repoCount": len(h["repos"])} for h in hot.values()),
                       key=lambda h: (SEV_RANK.get(h["severity"], 9), -h["repoCount"], -h["findings"]))
-    hotspots = [h for h in hotspots if h["repoCount"] >= 2 or h["severity"] in ("critical",)][: args.hotspots]
+    keep = (lambda h: h["findings"] >= 2) if single else (lambda h: h["repoCount"] >= 2 or h["severity"] == "critical")
+    hotspots = [h for h in hotspots if keep(h)][: args.hotspots]
     for h in hotspots:
         h["repos"] = h["repos"][:200]
 
@@ -456,6 +461,8 @@ def build(args):
     fp_only = sum(1 for r in repos if r["secretHits"] and not r["likelyRealSecrets"]
                   and not any(r["name"] in g["repos"] and g["verdict"] == "unclear" for g in secrets))
 
+    if single and len(repos) != 1:
+        sys.exit("error: --single takes exactly one scanned directory.")
     coverage = [
         f"{len(repos)} repos scanned" + (f", {len(failed)} failed or missing" if failed else "") + ".",
         f"{status.get('complete', 0)} complete · {status.get('partial', 0)} partial · {status.get('failed', 0)} failed."
@@ -468,8 +475,21 @@ def build(args):
     shallow = sum(1 for r in repos if r["shallow"])
     if shallow:
         coverage.append(f"{shallow} clones are shallow: secrets that exist only in git history were not scanned.")
-    coverage.append(f"Manual (logic-level) review: {len(reviewed)} repos; the other {len(repos) - len(reviewed)} "
-                    "have engine results only.")
+    if single:
+        r0 = repos[0]
+        coverage = [f"Scan status: {r0['status'] or 'unknown'}."
+                    + (f" Engines that did not fully run: {', '.join(r0['degraded'])}, so the score is a floor."
+                       if r0["degraded"] else "")]
+        if r0["risk"] == "unknown":
+            coverage.append("Risk is 'unknown': an incomplete scan that found nothing is not confirmed clean.")
+        if r0["shallow"]:
+            coverage.append("The clone is shallow: secrets that exist only in git history were not scanned.")
+        coverage += [str(c) for c in r0.get("coverageNotes") or []][:10]
+        coverage.append("Manual (logic-level) review: " + ("included (.vibescan/manual.json)." if reviewed
+                        else "none yet — engine results only. Add .vibescan/manual.json and re-render."))
+    else:
+        coverage.append(f"Manual (logic-level) review: {len(reviewed)} repos; the other {len(repos) - len(reviewed)} "
+                        "have engine results only.")
     coverage.append("Static analysis only: reachability depends on deployment, which was not verified.")
     if total_curated > len(curated):
         coverage.append(f"The findings explorer holds {len(curated):,} of {total_curated:,} critical/high "
@@ -479,7 +499,10 @@ def build(args):
     doc = {
         "schema": SCHEMA,
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "title": str(notes.get("title") or args.title or "VibeScan organisation security review"),
+        "mode": "repo" if single else "org",
+        "title": str(notes.get("title") or args.title
+                     or (f"{repos[0]['name']} — VibeScan security review" if single
+                         else "VibeScan organisation security review")),
         "classification": str(notes.get("classification")
                               or "Confidential — internal security findings. No raw secret values appear here."),
         "summaryText": str(notes.get("summary") or ""),
@@ -641,13 +664,21 @@ def main():
     ap.add_argument("--max-findings", type=int, default=20000, help="findings kept in the explorer (default 20000)")
     ap.add_argument("--per-repo", type=int, default=150, help="engine critical/high findings kept per repo")
     ap.add_argument("--hotspots", type=int, default=300, help="recurring issues listed")
+    ap.add_argument("--single", action="store_true",
+                    help="one repo: every severity in the explorer, no cap; writes only dashboard.html")
     ap.add_argument("--no-local-links", action="store_true", help="omit file paths to per-repo reports")
     args = ap.parse_args()
+    if args.single and (len(args.targets) != 1 or args.root or args.status):
+        ap.error("--single takes exactly one scanned directory (no --root/--status)")
     out = Path(args.out).expanduser()
     if out.is_symlink():
         sys.exit(f"error: {out} is a symlink — refusing to write through it.")
     out.mkdir(parents=True, exist_ok=True)
     doc = build(args)
+    if args.single:
+        write_html(doc, out / "dashboard.html")
+        print(f"dashboard.html: {out / 'dashboard.html'}")
+        return
     safe_write(out / "org-findings.json", json.dumps(doc, indent=1, default=str))
     write_md(doc, out / "ORG_REPORT.md")
     write_html(doc, out / "org-report.html")
