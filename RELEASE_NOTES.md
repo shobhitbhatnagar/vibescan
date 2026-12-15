@@ -1,5 +1,31 @@
 # VibeScan — Release Notes
 
+## v0.4.2 — runs in Codex and Cursor
+
+### New
+- **One skill for three agents.** Claude Code, OpenAI Codex and Cursor all load the same
+  `<skills-dir>/vibescan/SKILL.md` folder.
+- **`install.sh --claude | --codex | --cursor | --all`** installs to `~/.claude/skills`,
+  `${CODEX_HOME:-~/.codex}/skills` and `~/.cursor/skills`. A plain path still works, and so does
+  no argument (Claude Code).
+- **`agents/openai.yaml`** gives Codex a display name, a short description and a default
+  `$vibescan` prompt.
+
+### Changed
+- **Script paths in SKILL.md.** Commands now call the scripts by the skill's own path
+  (`"$VS/scripts/scan.py"`), because Codex and Cursor run commands from the user's project, not
+  the skill folder. Claude-only wording was made neutral.
+- **SKILL.md now says what to do when the agent's sandbox blocks network or home-folder access:**
+  the scan degrades to `partial`, and the agent should ask for approval or use `--no-install`.
+
+### Tested
+- Claude Code (this plugin), Codex CLI 0.177 (`codex exec`, explicit `$vibescan`) and the
+  Cursor-installed copy run from a project folder. All produce the same report. In Codex's
+  default sandbox, OSV was blocked by its domain allowlist and the scan was correctly reported
+  as `partial`.
+- Known limit: Codex doesn't pick the skill on its own when too many skills are installed;
+  invoke it with `$vibescan`.
+
 ## v0.4.1 — wider dependency coverage, OSV retries
 
 ### New

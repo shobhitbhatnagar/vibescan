@@ -1,0 +1,7 @@
+interface:
+  display_name: "VibeScan"
+  short_description: "Scan code for secrets, vulnerable deps and insecure code"
+  default_prompt: "Use $vibescan to scan this repository for security issues and explain the findings."
+
+policy:
+  allow_implicit_invocation: true
