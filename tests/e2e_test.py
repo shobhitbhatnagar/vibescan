@@ -1090,6 +1090,31 @@ def _():
     assert len({f["fingerprint"] for f in fs}) == 2, [f["fingerprint"] for f in fs]
 
 
+@case(HERMETIC, "normalize: SAST rule ids are install-path independent (unit, 0.4.4)")
+def _():
+    nz = _load("normalize")
+    t = _mkdtemp()
+    (t / "a.py").write_text("x = 1\n")
+
+    def sarif(bundled_prefix, mirror_prefix):
+        res = lambda rid: {"ruleId": rid, "level": "warning", "message": {"text": "msg " + rid[-6:]},
+                           "locations": [{"physicalLocation": {"artifactLocation": {"uri": str(t / "a.py")},
+                                                               "region": {"startLine": 1, "snippet": {"text": "x = 1"}}}}]}
+        return {"runs": [{"tool": {"driver": {"rules": []}}, "results": [
+            res(bundled_prefix + "vibescan-ai-cors-wildcard"),
+            res(mirror_prefix + "python.lang.security.audit.dangerous-subprocess-use")]}]}
+
+    # Two installs: a plugin under an app-sessions folder, and a `vibescan-release` checkout.
+    a = nz.from_sarif(str(t), sarif("Users.a.Library.Claude.local-agent-mode-sessions.p1.skills.vibescan.assets.rules.",
+                                    "Users.a..vibescan.opengrep-rules."))
+    b = nz.from_sarif(str(t), sarif("Users.b.VibeScan.vibescan-release.assets.rules.",
+                                    "home.b..vibescan.opengrep-rules."))
+    assert [f["fingerprint"] for f in a] == [f["fingerprint"] for f in b], (a, b)
+    assert [f["scanner"] for f in b] == ["ai_patterns", "opengrep"], [f["scanner"] for f in b]
+    # path text ("sessions") must not drive the category
+    assert all(f["category"] != "auth_issue" for f in a), [f["category"] for f in a]
+
+
 @case(HERMETIC, "scan_org: list of local dirs -> status.tsv, resume, org report")
 def _():
     env = hermetic_env()

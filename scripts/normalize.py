@@ -33,6 +33,44 @@ def is_test_path(p):
     return bool(TEST_PATH_RE.search(p or ""))
 
 
+def canonical_rule_id(rid):
+    """Strip the install-specific prefix opengrep/semgrep put on every rule id.
+
+    The engine names each rule after the dotted absolute path of its rule file, e.g.
+    `Users.me.<skill dir>.assets.rules.vibescan-ai-cors-wildcard` or
+    `Users.me..vibescan.opengrep-rules.python.lang.security.x`. Left as is, the id (and
+    so the fingerprint, the scanner label and the category keywords) changes whenever the
+    skill or the rules mirror lives somewhere else: another agent, a re-uploaded plugin,
+    another machine or user. Keep only the part that names the rule itself.
+    """
+    rid = rid or ""
+    # Bundled packs: every rule id starts with `vibescan-`. Take the last occurrence, as
+    # the install path itself may contain `vibescan-` (e.g. a `vibescan-release` checkout).
+    i = rid.rfind(".vibescan-")
+    if i != -1:
+        return rid[i + 1:]
+    # Rules mirror: keep `<language>.<...>.<rule>` after the mirror's folder name.
+    anchors = ["opengrep-rules."]
+    custom = os.environ.get("VIBESCAN_RULES_DIR")
+    if custom:
+        name = re.sub(r"\s+", "", os.path.basename(os.path.normpath(custom)))
+        if name:
+            anchors.append(name + ".")
+    for anchor in anchors:
+        j = rid.rfind(anchor)
+        if j != -1 and j + len(anchor) < len(rid):
+            return rid[j + len(anchor):]
+    return rid
+
+
+def _legacy_match_key(f):
+    """Location-independent identity of a SAST finding, used only to carry findings over
+    from a baseline whose fingerprints were computed from path-prefixed rule ids."""
+    if f.get("scanner") not in ("opengrep", "ai_patterns"):
+        return None
+    return (f.get("filePath"), f.get("title"), norm(f.get("evidenceExcerpt")))
+
+
 def downgrade(sev):
     return SEV_ORDER[min(SEV_ORDER.index(sev) + 1, len(SEV_ORDER) - 1)]
 
@@ -171,9 +209,10 @@ def from_sarif(target, data):
         driver = (run.get("tool", {}) or {}).get("driver", {}) or {}
         rule_meta = {r.get("id"): r for r in (driver.get("rules", []) or [])}
         for res in run.get("results", []) or []:
-            rid = res.get("ruleId", "")
+            raw_rid = res.get("ruleId", "")
+            rid = canonical_rule_id(raw_rid)
             msg = (res.get("message", {}) or {}).get("text", "")
-            level = (res.get("level") or rule_meta.get(rid, {}).get("defaultConfiguration", {}).get("level") or "warning").lower()
+            level = (res.get("level") or rule_meta.get(raw_rid, {}).get("defaultConfiguration", {}).get("level") or "warning").lower()
             severity = SARIF_SEV.get(level, "medium")
             loc = (res.get("locations") or [{}])[0]
             phys = (loc.get("physicalLocation") or {})
@@ -184,7 +223,7 @@ def from_sarif(target, data):
             snippet = ((region.get("snippet") or {}).get("text") or "").strip()
             category = classify_sast(rid, msg)
             # scanner = which engine found it: our bundled rule packs vs generic opengrep.
-            scanner = "ai_patterns" if "vibescan-" in rid else "opengrep"
+            scanner = "ai_patterns" if rid.startswith("vibescan-") else "opengrep"
             out.append(
                 {
                     "category": category,
@@ -194,7 +233,7 @@ def from_sarif(target, data):
                     "filePath": f,
                     "lineStart": ls,
                     "lineEnd": le,
-                    "remediationText": rule_meta.get(rid, {}).get("help", {}).get("text", "") or "Refactor to remove the unsafe construct; use parameterized/escaped APIs.",
+                    "remediationText": rule_meta.get(raw_rid, {}).get("help", {}).get("text", "") or "Refactor to remove the unsafe construct; use parameterized/escaped APIs.",
                     "fingerprint": fingerprint(category, f, rid, norm(snippet) or ls),
                     "scanner": scanner,
                 }
@@ -395,14 +434,28 @@ def main():
         except Exception:
             prev_by_fp = {}
         cur_fps = {f["fingerprint"] for f in findings}
+        # Baselines written before rule ids were canonicalised carry path-dependent
+        # SAST fingerprints. Match those leftovers by content instead, so an upgrade
+        # (or a move of the skill) does not report every SAST finding as new + fixed.
+        legacy = {}
+        for fp, pf in prev_by_fp.items():
+            k = _legacy_match_key(pf)
+            if fp not in cur_fps and k:
+                legacy.setdefault(k, []).append(fp)
+        carried = set()
         new_fps = []
         for f in findings:
             if f["fingerprint"] in prev_by_fp:
                 f["status"] = "persisting"
-            else:
-                f["status"] = "new"
-                new_fps.append(f["fingerprint"])
-        fixed = [f for fp, f in prev_by_fp.items() if fp not in cur_fps]
+                continue
+            k = _legacy_match_key(f)
+            if k and legacy.get(k):
+                carried.add(legacy[k].pop())
+                f["status"] = "persisting"
+                continue
+            f["status"] = "new"
+            new_fps.append(f["fingerprint"])
+        fixed = [f for fp, f in prev_by_fp.items() if fp not in cur_fps and fp not in carried]
         diff = {
             "comparedTo": baseline_path,
             "new": len(new_fps),
